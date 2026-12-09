@@ -39,16 +39,18 @@ Produced by `heatcheck_ml.ingest` via DuckDB:
 
 ## Profiling Summary (Real H&M Dataset)
 
-> Numbers below will be populated strictly from `data/curated/profile.json` after running `make data` with Kaggle credentials (per Operating Contract Rule 3: never fabricate results).
+> Measured from `data/curated/profile.json` produced by `heatcheck_ml.ingest` via DuckDB.
 
 | Metric | Value |
 |---|---|
-| `transactions` row count | `TBD (run make data with Kaggle credentials)` |
-| `transactions` date range (`t_dat`) | `TBD (run make data with Kaggle credentials)` |
-| `articles` row count (distinct variants) | `TBD (run make data with Kaggle credentials)` |
-| Distinct product families (`product_code`) | `TBD (run make data with Kaggle credentials)` |
-| `customers` row count | `TBD (run make data with Kaggle credentials)` |
-| Notable null rates (`customers.age`, `FN`, `Active`) | `TBD (run make data with Kaggle credentials)` |
+| `transactions` row count | `31,788,324` |
+| `transactions` date range (`t_dat`) | `2018-09-20` to `2020-09-22` |
+| `transactions` null rates | `0.0%` across all columns |
+| `articles` row count (distinct variants) | `105,542` |
+| Distinct product families (`product_code`) | `47,224` |
+| `articles` null rates | `detail_desc`: `0.39%` (`0.0%` on all other columns) |
+| `customers` row count | `1,371,980` |
+| `customers` notable null rates | `age`: `1.16%`, `club_member_status`: `0.44%`, `fashion_news_frequency`: `1.17%`, `FN`: `65.24%`, `Active`: `66.15%` |
 
 ---
 

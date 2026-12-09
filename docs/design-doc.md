@@ -56,7 +56,7 @@ Cross-cutting: OpenTelemetry Collector → Prometheus, Grafana, Loki; GitHub Act
 
 ## 4. Capacity & Performance Estimates
 
-- **Raw dataset scale:** `TBD (measure in Phase 0 with real H&M ingest)` (~31M transactions, ~105k articles, ~1.37M customers expected from Kaggle dataset card).
+- **Raw dataset scale (measured in Phase 0):** `31,788,324` transactions (`2018-09-20` to `2020-09-22`), `105,542` articles across `47,224` product families (`product_code`), `1,371,980` customers.
 - **Weekly family-week table size:** `TBD (measure in Phase 1)`.
 - **Target SLOs (to be validated in Phase 7):**
   - Watchlist read (`GET /v1/families`): p95 < 200 ms.
