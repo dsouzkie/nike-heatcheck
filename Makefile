@@ -1,0 +1,39 @@
+.PHONY: up down data train eval test lint loadtest demo
+
+PYTHON ?= pipelines/.venv/bin/python
+ifeq ($(OS),Windows_NT)
+	PYTHON := pipelines/.venv/Scripts/python.exe
+endif
+
+up:
+	docker compose up -d
+
+down:
+	docker compose down
+
+data:
+	$(PYTHON) -m heatcheck_ml.ingest --raw-dir data/raw --out-dir data/curated --profile-out data/curated/profile.json
+
+train:
+	@echo "Training pipeline will be implemented in Phase 2."
+
+eval:
+	@echo "Evaluation pipeline will be implemented in Phase 2."
+
+test:
+	$(PYTHON) -m pytest pipelines/tests
+	cd core-api && ./gradlew test
+	cd web && npm test
+
+lint:
+	$(PYTHON) -m ruff check pipelines ml-service
+	$(PYTHON) -m ruff format --check pipelines ml-service
+	$(PYTHON) -m mypy pipelines/src ml-service/src
+	cd core-api && ./gradlew spotlessCheck
+	cd web && npm run lint
+
+loadtest:
+	@echo "k6 load tests will be implemented in Phase 7."
+
+demo:
+	@echo "End-to-end demo script will be implemented in Phase 8."

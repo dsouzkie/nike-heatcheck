@@ -1,0 +1,57 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Raw & derived data (tracked via DVC pointers only)
+data/raw/
+data/curated/
+data/features/
+*.csv
+*.parquet
+!docs/**/*.csv
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+.coverage
+htmlcov/
+
+# Java / Gradle
+core-api/.gradle/
+core-api/build/
+core-api/*/build/
+*.class
+*.jar
+!core-api/gradle/wrapper/gradle-wrapper.jar
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/storybook-static/
+web/playwright-report/
+web/test-results/
+*.tsbuildinfo
+
+# MLflow / DVC local artifacts
+mlruns/
+mlartifacts/
+.dvc/cache/
+.dvc/tmp/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
