@@ -43,3 +43,27 @@ stages:
           cache: false
       - ../docs/label-validation.md:
           cache: false
+
+  evaluate:
+    cmd: python -m heatcheck_ml.evaluate --features-path ../data/features/family_week_features.parquet --labels-path ../data/features/family_week_labels.parquet --report-path ../docs/evaluation-report.md --baseline-json ../metrics/baseline.json --figures-dir ../docs/figures/phase-2 --model-out ../data/models/lgbm_production.pkl
+    deps:
+      - src/heatcheck_ml/evaluate.py
+      - src/heatcheck_ml/train.py
+      - src/heatcheck_ml/baselines.py
+      - src/heatcheck_ml/splits.py
+      - src/heatcheck_ml/metrics.py
+      - ../data/features/family_week_features.parquet
+      - ../data/features/family_week_labels.parquet
+    outs:
+      - ../data/models/lgbm_production.pkl
+      - ../docs/figures/phase-2/pr_curves.png:
+          cache: false
+      - ../docs/figures/phase-2/calibration_curve.png:
+          cache: false
+      - ../docs/figures/phase-2/lead_time_dist.png:
+          cache: false
+      - ../docs/evaluation-report.md:
+          cache: false
+    metrics:
+      - ../metrics/baseline.json:
+          cache: false

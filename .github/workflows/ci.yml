@@ -27,6 +27,8 @@ jobs:
         run: mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
       - name: Pytest
         run: pytest pipelines/tests
+      - name: Model metric regression gate
+        run: python -m heatcheck_ml.check_regression --baseline metrics/baseline.json
 
   java:
     name: Java (core-api)

@@ -1,6 +1,6 @@
 # ADR-0009: Handling the 2020-03-02 COVID-19 Demand Shock in Backtesting & Drift Monitoring
 
-Status: Proposed
+Status: Accepted (Validated in Phase 2)
 
 ## Context
 Phase 1 label validation on the H&M dataset (`2018-09-20` to `2020-09-22`) identified a sharp spike in market-adjusted onsets starting the week of **`2020-03-02`**, coinciding with the initial COVID-19 demand shock and European retail store closures. Because the dataset spans only two years, this shock sits near the boundary between training/validation folds and the final holdout window (~last 12 weeks, mid-June to September 2020).
@@ -26,4 +26,4 @@ If left unexamined, this regime shift creates two risks:
 ## Consequences
 - **Positive:** Transparent, interview-ready handling of a real macro regime shift; separates normal franchise-saturation performance from shock performance; provides an authentic drift-alert test case for Phase 7.
 - **Negative:** Requires two extra reporting slices and one training-weight ablation in Phase 2.
-- **Follow-ups:** Execute the regime-stratified evaluation and training-weight sensitivity check in Phase 2 (`docs/evaluation-report.md`), then update this ADR status from `Proposed` to `Accepted`.
+- **Follow-ups:** Phase 2 measured the training-fold shock-weighting ablation (`PR-AUC 0.2540` vs. unweighted `0.2540`, `Brier 0.0833` vs. `0.0833`—because the 4 validation folds had `gap = 5` before `2020-05-25`, the March–April shock barely entered training folds) and uncovered a critical real-world calibration-slice finding: the holdout's 4-week calibration slice landed in the April 2020 lockdown trough, compressing holdout probabilities to `<= 0.18`. This directly motivates top-K capacity ranking and Phase 7 drift-triggered recalibration.

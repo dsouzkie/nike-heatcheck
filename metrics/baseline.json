@@ -1,0 +1,28 @@
+{
+  "horizon_weeks": 4,
+  "primary_k": 50,
+  "validation_lightgbm": {
+    "pr_auc": 0.254,
+    "precision_at_50": 0.2606,
+    "brier_score": 0.0833,
+    "median_lead_time_weeks": 3.0
+  },
+  "holdout_lightgbm": {
+    "pr_auc": 0.1805,
+    "precision_at_50": 0.0933,
+    "brier_score": 0.1032,
+    "median_lead_time_weeks": 0.0
+  },
+  "ci_benchmark": {
+    "pr_auc": 0.3533,
+    "precision_at_k": 0.3667,
+    "brier_score": 0.1741,
+    "median_lead_time_weeks": 2.0
+  },
+  "ci_tolerances": {
+    "pr_auc_max_drop": 0.02,
+    "precision_at_k_max_drop": 0.05,
+    "median_lead_time_max_drop": 0.5,
+    "brier_max_increase": 0.02
+  }
+}
