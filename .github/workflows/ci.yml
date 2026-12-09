@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    name: Python (pipelines + ml-service)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./pipelines[dev]" -e "./ml-service"
+      - name: Ruff lint
+        run: ruff check pipelines ml-service
+      - name: Ruff format check
+        run: ruff format --check pipelines ml-service
+      - name: Mypy typecheck
+        run: mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
+      - name: Pytest
+        run: pytest pipelines/tests
+
+  java:
+    name: Java (core-api)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+      - name: Spotless check & test
+        working-directory: core-api
+        run: gradle spotlessCheck test
+
+  web:
+    name: Web (React + TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+      - name: Lint, format check, typecheck, and test
+        working-directory: web
+        run: |
+          npm run lint
+          npm run format:check
+          npm run typecheck
+          npm test

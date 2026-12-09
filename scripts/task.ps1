@@ -21,6 +21,7 @@ switch ($Task) {
         Push-Location $RepoRoot
         try {
             & $Python -m heatcheck_ml.ingest --raw-dir data/raw --out-dir data/curated --profile-out data/curated/profile.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
     }
     "train" { Write-Host "Training pipeline will be implemented in Phase 2." }
@@ -49,7 +50,7 @@ switch ($Task) {
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $Python -m ruff format --check pipelines ml-service
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $Python -m mypy pipelines/src ml-service/src
+            & $Python -m mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
         Push-Location (Join-Path $RepoRoot "core-api")
