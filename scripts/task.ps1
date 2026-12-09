@@ -21,6 +21,7 @@ switch ($Task) {
         Push-Location $RepoRoot
         try {
             & $Python -m heatcheck_ml.ingest --raw-dir data/raw --out-dir data/curated --profile-out data/curated/profile.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
     }
     "train" { Write-Host "Training pipeline will be implemented in Phase 2." }

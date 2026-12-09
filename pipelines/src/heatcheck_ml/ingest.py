@@ -17,10 +17,12 @@ REQUIRED_RAW_FILES = ("transactions_train.csv", "articles.csv", "customers.csv")
 
 
 def _has_kaggle_credentials() -> bool:
+    if os.environ.get("KAGGLE_API_TOKEN"):
+        return True
     if os.environ.get("KAGGLE_USERNAME") and os.environ.get("KAGGLE_KEY"):
         return True
     config_dir = Path(os.environ.get("KAGGLE_CONFIG_DIR", Path.home() / ".kaggle"))
-    return (config_dir / "kaggle.json").is_file()
+    return (config_dir / "access_token").is_file() or (config_dir / "kaggle.json").is_file()
 
 
 def ensure_raw_data(raw_dir: Path, competition: str = COMPETITION_SLUG) -> Path:

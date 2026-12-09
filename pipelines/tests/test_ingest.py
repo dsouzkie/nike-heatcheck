@@ -146,7 +146,27 @@ def test_ensure_raw_data_raises_clear_error_without_kaggle_credentials(
     raw_dir = tmp_path / "missing_raw"
     monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
     monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
     monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path / "no_kaggle_dir"))
 
     with pytest.raises(RuntimeError, match="Kaggle credentials"):
         ensure_raw_data(raw_dir=raw_dir)
+
+
+def test_has_kaggle_credentials_supports_api_token_and_access_token_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from heatcheck_ml.ingest import _has_kaggle_credentials
+
+    monkeypatch.delenv("KAGGLE_USERNAME", raising=False)
+    monkeypatch.delenv("KAGGLE_KEY", raising=False)
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    monkeypatch.setenv("KAGGLE_CONFIG_DIR", str(tmp_path))
+    assert not _has_kaggle_credentials()
+
+    monkeypatch.setenv("KAGGLE_API_TOKEN", "KGAT_dummy_token")
+    assert _has_kaggle_credentials()
+
+    monkeypatch.delenv("KAGGLE_API_TOKEN", raising=False)
+    (tmp_path / "access_token").write_text("KGAT_dummy_token\n", encoding="utf-8")
+    assert _has_kaggle_credentials()
