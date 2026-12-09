@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import lightgbm as lgb
@@ -12,6 +13,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss
 
+from heatcheck_ml.baselines import CalendarAgeBaseline
 from heatcheck_ml.features import FEATURE_COLUMNS
 from heatcheck_ml.splits import FoldSpec
 
@@ -150,3 +152,146 @@ def tune_lgbm_hyperparams(
     study = optuna.create_study(direction="maximize", sampler=sampler)
     study.optimize(objective, n_trials=n_trials, show_progress_bar=False)
     return {**DEFAULT_LGBM_PARAMS, **study.best_params, "random_state": seed}
+
+
+def compute_shock_sample_weights(
+    week_series: pd.Series,
+    shock_start: date = date(2020, 3, 2),
+    shock_end: date = date(2020, 4, 27),
+    shock_weight: float = 0.25,
+) -> np.ndarray:
+    """Assign ``shock_weight`` to rows inside [shock_start, shock_end] and 1.0 elsewhere."""
+    in_shock = (week_series >= shock_start) & (week_series <= shock_end)
+    return np.asarray(np.where(in_shock.to_numpy(), shock_weight, 1.0), dtype=float)
+
+
+def _logit(p: np.ndarray) -> np.ndarray:
+    clipped = np.clip(np.asarray(p, dtype=float), 1e-5, 1.0 - 1e-5)
+    return np.asarray(np.log(clipped / (1.0 - clipped)), dtype=float)
+
+
+def _sigmoid(x: np.ndarray) -> np.ndarray:
+    return np.asarray(1.0 / (1.0 + np.exp(-np.clip(x, -30.0, 30.0))), dtype=float)
+
+
+class PooledOofCalibratedLgbm:
+    """LightGBM calibrated via pooled internal temporal OOF predictions across many weeks."""
+
+    def __init__(
+        self,
+        params: dict[str, Any] | None = None,
+        method: str = "sigmoid",
+        n_oof_folds: int = 4,
+        gap_weeks: int = 5,
+    ) -> None:
+        if method not in ("sigmoid", "isotonic_smoothed"):
+            raise ValueError(f"Unsupported calibration method: {method}")
+        merged = dict(DEFAULT_LGBM_PARAMS)
+        if params:
+            merged.update(params)
+        self.params = merged
+        self.method = method
+        self.n_oof_folds = n_oof_folds
+        self.gap_weeks = gap_weeks
+        self.classifier = lgb.LGBMClassifier(**merged)
+        self._platt: LogisticRegression | None = None
+        self._iso: IsotonicRegression | None = None
+
+    def fit(
+        self,
+        train_df: pd.DataFrame,
+        y_train: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+    ) -> PooledOofCalibratedLgbm:
+        wks = sorted(train_df["week_start"].unique())
+        oof_raw: list[np.ndarray] = []
+        oof_y: list[np.ndarray] = []
+
+        # Build chronological internal OOF blocks across the training window
+        if len(wks) >= self.n_oof_folds * 3 + self.gap_weeks + 2:
+            block_size = max(2, (len(wks) - self.gap_weeks - 4) // (self.n_oof_folds + 1))
+            for k in range(self.n_oof_folds):
+                val_end = len(wks) - k * block_size
+                val_start = max(self.gap_weeks + 2, val_end - block_size)
+                tr_end = val_start - self.gap_weeks
+                if tr_end <= 1:
+                    continue
+                tr_mask = train_df["week_start"].isin(wks[:tr_end]).to_numpy()
+                va_mask = train_df["week_start"].isin(wks[val_start:val_end]).to_numpy()
+                if int(np.sum(tr_mask)) < 20 or int(np.sum(va_mask)) < 10:
+                    continue
+                if len(np.unique(y_train[tr_mask])) < 2:
+                    continue
+                x_sub = train_df.iloc[tr_mask][list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+                w_sub = sample_weight[tr_mask] if sample_weight is not None else None
+                clf_sub = lgb.LGBMClassifier(**self.params)
+                clf_sub.fit(x_sub, y_train[tr_mask], sample_weight=w_sub)
+                x_va = train_df.iloc[va_mask][list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+                p_va = np.asarray(clf_sub.predict_proba(x_va), dtype=float)[:, 1]
+                oof_raw.append(p_va)
+                oof_y.append(y_train[va_mask])
+
+        # Fit final classifier on all training rows
+        x_full = train_df[list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+        self.classifier.fit(x_full, y_train, sample_weight=sample_weight)
+
+        # Fit calibrator on pooled OOF predictions
+        if oof_raw:
+            pooled_p = np.concatenate(oof_raw)
+            pooled_y = np.concatenate(oof_y)
+            if len(np.unique(pooled_y)) == 2:
+                logits = _logit(pooled_p).reshape(-1, 1)
+                platt = LogisticRegression(max_iter=500)
+                platt.fit(logits, pooled_y)
+                self._platt = platt
+                if self.method == "isotonic_smoothed":
+                    iso = IsotonicRegression(out_of_bounds="clip")
+                    iso.fit(pooled_p, pooled_y)
+                    self._iso = iso
+        return self
+
+    def predict_raw_proba(self, df: pd.DataFrame) -> np.ndarray:
+        x = df[list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+        proba = np.asarray(self.classifier.predict_proba(x), dtype=float)
+        return np.asarray(proba[:, 1], dtype=float)
+
+    def predict_proba(self, df: pd.DataFrame) -> np.ndarray:
+        raw = self.predict_raw_proba(df)
+        if self._platt is None:
+            return np.asarray(np.clip(raw, 0.0, 1.0), dtype=float)
+        platt_p = np.asarray(self._platt.predict_proba(_logit(raw).reshape(-1, 1)), dtype=float)[
+            :, 1
+        ]
+        if self.method == "isotonic_smoothed" and self._iso is not None:
+            iso_p = np.asarray(self._iso.predict(raw), dtype=float)
+            # Blend 90% isotonic + 10% sigmoid to smooth step edges while preserving calibration
+            return np.asarray(np.clip(0.90 * iso_p + 0.10 * platt_p, 0.0, 1.0), dtype=float)
+        return np.asarray(np.clip(platt_p, 0.0, 1.0), dtype=float)
+
+
+class CalendarOffsetLgbmModel:
+    """LightGBM initialized with calendar_age log-odds so trees learn residual saturation lift."""
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        merged = dict(DEFAULT_LGBM_PARAMS)
+        if params:
+            merged.update(params)
+        self.params = merged
+        self.calendar = CalendarAgeBaseline(prior_strength=20.0)
+        self.classifier = lgb.LGBMClassifier(**merged)
+
+    def fit(self, train_df: pd.DataFrame, y_train: np.ndarray) -> CalendarOffsetLgbmModel:
+        self.calendar.fit(train_df, y_train)
+        init_scores = _logit(self.calendar.predict_proba(train_df))
+        x = train_df[list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+        self.classifier.fit(x, y_train, init_score=init_scores)
+        return self
+
+    def predict_raw_proba(self, df: pd.DataFrame) -> np.ndarray:
+        offset = _logit(self.calendar.predict_proba(df))
+        x = df[list(FEATURE_COLUMNS)].to_numpy(dtype=float)
+        margin = np.asarray(self.classifier.predict(x, raw_score=True), dtype=float)
+        return _sigmoid(offset + margin)
+
+    def predict_proba(self, df: pd.DataFrame) -> np.ndarray:
+        return self.predict_raw_proba(df)
