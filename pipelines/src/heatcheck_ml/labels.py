@@ -229,7 +229,7 @@ def build_labels_sql(
             AND NOT is_markdown_confirmed_as_of_t
         ) AS is_eligible,
         CASE
-            WHEN week_start > max_week - INTERVAL 14 DAYS THEN NULL
+            WHEN week_start > max_week - INTERVAL 21 DAYS THEN NULL
             ELSE COALESCE(
                 MAX(CASE WHEN is_onset_week THEN 1 ELSE 0 END) OVER (
                     PARTITION BY family_id
@@ -241,7 +241,7 @@ def build_labels_sql(
             )::INTEGER
         END AS y_2w,
         CASE
-            WHEN week_start > max_week - INTERVAL 28 DAYS THEN NULL
+            WHEN week_start > max_week - INTERVAL 35 DAYS THEN NULL
             ELSE COALESCE(
                 MAX(CASE WHEN is_onset_week THEN 1 ELSE 0 END) OVER (
                     PARTITION BY family_id
@@ -253,7 +253,7 @@ def build_labels_sql(
             )::INTEGER
         END AS y_4w,
         CASE
-            WHEN week_start > max_week - INTERVAL 42 DAYS THEN NULL
+            WHEN week_start > max_week - INTERVAL 49 DAYS THEN NULL
             ELSE COALESCE(
                 MAX(CASE WHEN is_onset_week THEN 1 ELSE 0 END) OVER (
                     PARTITION BY family_id

@@ -218,10 +218,15 @@ def test_sustained_markdown_onset_cooldown_horizons_and_eligibility(tmp_path: Pa
 
     assert by_week[w(8)][3:] == (0, 1, 1)
     assert by_week[w(10)][3:] == (1, 1, 1)
+    # Right-censoring drops final N + 1 weeks (persistence check needs w + N + 1):
+    # max_week is w(19) -> y_2w censored for w(17..19), y_4w for w(15..19), y_6w for w(13..19)
     assert by_week[w(19)][3:] == (None, None, None)
-    assert by_week[w(16)][3] == 0
-    assert by_week[w(16)][4] is None
-    assert by_week[w(16)][5] is None
+    assert by_week[w(16)][3] == 0  # 3 weeks before w(19) -> y_2w uncensored
+    assert by_week[w(17)][3] is None  # 2 weeks before w(19) -> y_2w censored (needs w+3)
+    assert by_week[w(14)][4] == 0  # 5 weeks before w(19) -> y_4w uncensored
+    assert by_week[w(15)][4] is None  # 4 weeks before w(19) -> y_4w censored (needs w+5)
+    assert by_week[w(12)][5] == 0 or by_week[w(12)][5] == 1  # 7 weeks before w(19) -> uncensored
+    assert by_week[w(13)][5] is None  # 6 weeks before w(19) -> y_6w censored (needs w+7)
 
 
 def test_labels_enforce_8_week_minimum_history_for_onsets(tmp_path: Path) -> None:

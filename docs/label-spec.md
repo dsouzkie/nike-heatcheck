@@ -47,7 +47,7 @@ This specification freezes the exact target definition used for Phase 2 modeling
 ## 4. Forward Targets, Eligibility & Right-Censoring
 
 - **Forward target `y_Nw(f, t)`** for $N \in \{2, 4, 6\}$ (primary $N = 4$):
-  - `NULL` (right-censored) if $t > \text{max\_week} - 7N\text{ days}$.
+  - `NULL` (right-censored) if $t > \text{max\_week} - 7(N + 1)\text{ days}$ (final $N + 1$ weeks dropped because an onset at $t + N$ requires the persistence check at $t + N + 1$).
   - `1` if $\exists\, w \in [t + 7\text{d},\, t + 7N\text{d}]$ with `is_onset_week(f, w) == TRUE`.
   - `0` otherwise.
 - **Eligibility (`is_eligible`):**
