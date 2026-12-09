@@ -39,13 +39,13 @@ def _plot_onset_seasonality(
     fig, ax = plt.subplots(figsize=(12, 4.5), dpi=150)
     ax.bar(dates, counts, width=5.5, color="#111111", edgecolor="none")
     ax.set_title(
-        "Off-Cycle Markdown Onsets (Channel-Controlled, Market-Adjusted PI <= 0.85/0.90)",
+        "Market-Adjusted Onsets Over Time (Channel-Controlled PI <= 0.85 / 0.90)",
         fontsize=11,
         fontweight="bold",
         color="#111111",
     )
     ax.set_xlabel("ISO Week Start")
-    ax.set_ylabel("Family Onsets")
+    ax.set_ylabel("Market-Adjusted Family Onsets")
     ax.grid(axis="y", color="#E5E5E5", linestyle="-", linewidth=0.7)
     ax.set_axisbelow(True)
     ax.spines["top"].set_visible(False)
@@ -65,7 +65,6 @@ def _plot_sample_families(
     out_png: Path,
     sample_families: int = 20,
 ) -> list[str]:
-    # Deterministically sample active families with >= 20 weeks and at least 1 onset when available.
     fam_rows = con.execute(
         f"""
         WITH fam_stats AS (
@@ -121,7 +120,7 @@ def _plot_sample_families(
         ax.axis("off")
 
     fig.suptitle(
-        f"Sampled Families ({len(family_ids)}): Channel-Controlled, Market-Adjusted PI(f, w)",
+        f"Sampled Families ({len(family_ids)}): Market-Adjusted Price Index & Detected Onsets",
         fontsize=12,
         fontweight="bold",
         y=0.995,
@@ -146,9 +145,9 @@ def _compute_sensitivity(
             min_weekly_units=min_weekly_units,
         )
         sql = build_labels_sql(curated_dir=curated_dir, config=cfg)
+        con.execute(f"CREATE OR REPLACE TEMP VIEW _sens_lbl AS {sql}")
         row = con.execute(
-            f"""
-            WITH lbl AS ({sql})
+            """
             SELECT
                 COUNT(*)::BIGINT AS total_family_weeks,
                 SUM(CASE WHEN is_onset_week THEN 1 ELSE 0 END)::BIGINT AS total_onsets,
@@ -160,10 +159,22 @@ def _compute_sensitivity(
                     AS pos_rate_4w,
                 AVG(CASE WHEN is_eligible AND y_6w IS NOT NULL THEN y_6w::DOUBLE END)
                     AS pos_rate_6w
-            FROM lbl
+            FROM _sens_lbl
             """
         ).fetchone()
         assert row is not None
+
+        peak_rows = con.execute(
+            """
+            SELECT week_start, SUM(CASE WHEN is_onset_week THEN 1 ELSE 0 END)::BIGINT AS onsets
+            FROM _sens_lbl
+            GROUP BY week_start
+            ORDER BY onsets DESC, week_start ASC
+            LIMIT 5
+            """
+        ).fetchall()
+        top_5_peaks = [(str(r[0]), int(r[1])) for r in peak_rows]
+
         results.append(
             {
                 "pi_drop_threshold": drop_thr,
@@ -174,6 +185,7 @@ def _compute_sensitivity(
                 "pos_rate_2w": float(row[3]) if row[3] is not None else 0.0,
                 "pos_rate_4w": float(row[4]) if row[4] is not None else 0.0,
                 "pos_rate_6w": float(row[5]) if row[5] is not None else 0.0,
+                "top_5_peaks": top_5_peaks,
             }
         )
     return results
@@ -201,14 +213,15 @@ def generate_label_validation_report(
     top_weeks = sorted(weekly_onsets, key=lambda x: x[1], reverse=True)[:5]
 
     lines = [
-        "# Phase 1 — Label Validation Report",
+        "# Phase 1 — Label Validation Report (Market-Adjusted Onsets)",
         "",
         "Generated directly from `data/curated/` via `heatcheck_ml.validate_labels` "
-        "(ADR-0008 thresholds: primary `0.85 / 0.90`).",
+        "(see [label-spec.md](label-spec.md) and ADR-0008; primary thresholds `0.85 / 0.90`, "
+        "minimum history `>= 8` weeks).",
         "",
-        "## 1. Threshold Sensitivity (Eligible Family-Weeks)",
+        "## 1. Threshold Sensitivity (0.80 / 0.85 / 0.90)",
         "",
-        "| Thresholds (`PI_w / PI_{w+1}`) | Total Family-Weeks | Detected Onsets | "
+        "| Thresholds (`PI_w / PI_{w+1}`) | Total Family-Weeks | Market-Adjusted Onsets | "
         "Eligible Rows (`N=4`) | Pos Rate `N=2` | Pos Rate `N=4` | Pos Rate `N=6` |",
         "|---|---:|---:|---:|---:|---:|---:|",
     ]
@@ -221,24 +234,20 @@ def generate_label_validation_report(
             f"{s['pos_rate_6w'] * 100:.2f}% |"
         )
 
-    lines.extend(
-        [
-            "",
-            "## 2. Onset Distribution by Calendar Week (Seasonality)",
-            "",
-            "![Onset seasonality](figures/phase-1/onset_seasonality.png)",
-            "",
-            "**Top 5 peak onset weeks:**",
-            "",
-        ]
-    )
-    for wk, cnt in top_weeks:
-        lines.append(f"- `{wk}`: {cnt:,} family markdown onsets")
+    lines.extend(["", "### Top-5 Peak Weeks by Threshold", ""])
+    for s in sensitivity:
+        label = f"`{s['pi_drop_threshold']:.2f} / {s['pi_persist_threshold']:.2f}`"
+        peaks_str = ", ".join(f"`{wk}` ({cnt:,})" for wk, cnt in s["top_5_peaks"])
+        lines.append(f"- **{label}:** {peaks_str}")
 
     lines.extend(
         [
             "",
-            f"## 3. Sampled Families ({len(sampled_ids)} Families: `PI(f, w)` & Detected Onsets)",
+            "## 2. Market-Adjusted Onsets by Calendar Week",
+            "",
+            "![Market-adjusted onsets](figures/phase-1/onset_seasonality.png)",
+            "",
+            f"## 3. Sampled Families ({len(sampled_ids)} Families: Market-Adjusted `PI(f, w)`)",
             "",
             "![Sampled families](figures/phase-1/sample_20_families.png)",
             "",

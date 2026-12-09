@@ -32,6 +32,13 @@ def test_validate_labels_generates_figures_and_markdown_report(tmp_path: Path) -
     assert (figures_dir / "sample_20_families.png").is_file()
     assert report_path.is_file()
     assert len(summary["sensitivity"]) == 3
+    for entry in summary["sensitivity"]:
+        assert len(entry["top_5_peaks"]) <= 5
+        assert len(entry["top_5_peaks"]) > 0
     report_text = report_path.read_text(encoding="utf-8")
+    assert "Market-Adjusted Onsets" in report_text
+    assert "Top-5 Peak Weeks by Threshold" in report_text
+    assert "0.80 / 0.85" in report_text
     assert "0.85 / 0.90" in report_text
+    assert "0.90 / 0.95" in report_text
     assert "onset_seasonality.png" in report_text

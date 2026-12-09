@@ -16,13 +16,13 @@ Additionally, the label's 2-week persistence rule peeks one week ahead (`w+1`). 
    - For each `(article_id, sales_channel_id, week_start)`, compute `weekly_median_price(a, c, w)` and `ref_price(a, c, w)` = median of `weekly_median_price` over the strictly preceding 8 calendar weeks `[w - 8 weeks, w - 1 week]` (excluding week `w`).
    - Cell price index `pi(a, c, w) = weekly_median_price(a, c, w) / ref_price(a, c, w)`.
    - Family raw price index `raw_pi(f, w)` = sales-weighted mean of `pi(a, c, w)` over all `(article_id, sales_channel_id)` cells of family `f` with a valid `ref_price` in week `w`, gated on `units_w >= min_weekly_units` (default `5`) to filter low-volume price noise.
-3. **Market-adjusted (off-cycle) Price Index (`price_index` / `rel_pi`):**
+3. **Market-adjusted Price Index (`price_index` / `rel_pi`):**
    - Compute the global weekly market price index `market_pi(w)` = sales-weighted mean of `raw_pi(f, w)` across all families with valid `raw_pi` in week `w` (strictly point-in-time: uses only week `w` and trailing 8 weeks `< w`).
    - Define `price_index(f, w) = raw_pi(f, w) / market_pi(w)`.
-   - Market-wide seasonal sales where every product drops together keep `price_index ~ 1.0`. Families that go on markdown **earlier** or **deeper** than the market drop below `0.85`.
-4. **Markdown week (target definition):** `price_index(f, w) <= 0.85` **and** `price_index(f, w + 7 days) <= 0.90` (2-week persistence).
+   - Market-wide seasonal sales where every product drops together keep `price_index ~ 1.0`. Families that go on markdown **earlier** or **deeper** than the market drop below `0.85` ("market-adjusted onsets").
+4. **Markdown week (target definition):** `weeks_since_first_sale >= 8` **and** `price_index(f, w) <= 0.85` **and** `price_index(f, w + 7 days) <= 0.90` (8-week minimum history + 2-week persistence).
 5. **Onset week:** First markdown week not preceded by a markdown week in the previous 4 weeks `[w - 4 weeks, w - 1 week]`.
-6. **Forward target `y_Nw(f, t)`:** Equals `1` if an off-cycle onset occurs in `(t, t + N weeks]` for $N \in \{2, 4, 6\}$ (primary $N = 4$), else `0`.
+6. **Forward target `y_Nw(f, t)`:** Equals `1` if a market-adjusted onset occurs in `(t, t + N weeks]` for $N \in \{2, 4, 6\}$ (primary $N = 4$), else `0`.
 7. **Eligibility & right-censoring:**
    - Include `(f, t)` only when `weeks_since_first_sale >= 8`, `units_w >= 5`, `price_index(f, t)` is defined, and the family is **not** already in markdown at week `t`.
    - Exclude right-censored final $N$ weeks (`y_Nw = NULL`).

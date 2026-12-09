@@ -11,7 +11,7 @@ import duckdb
 
 @dataclass(frozen=True)
 class LabelConfig:
-    """Thresholds and eligibility parameters for off-cycle markdown-onset labeling (ADR-0008)."""
+    """Thresholds and eligibility parameters for market-adjusted onset labeling (ADR-0008)."""
 
     pi_drop_threshold: float = 0.85
     pi_persist_threshold: float = 0.90
@@ -171,12 +171,14 @@ def build_labels_sql(
             weeks_since_first_sale,
             max_week,
             COALESCE(
-                price_index <= {config.pi_drop_threshold}
+                weeks_since_first_sale >= {config.min_history_weeks}
+                AND price_index <= {config.pi_drop_threshold}
                 AND next_week_price_index <= {config.pi_persist_threshold},
                 FALSE
             ) AS is_markdown_week,
             COALESCE(
-                prev_week_price_index <= {config.pi_drop_threshold}
+                weeks_since_first_sale >= {config.min_history_weeks}
+                AND prev_week_price_index <= {config.pi_drop_threshold}
                 AND price_index <= {config.pi_persist_threshold},
                 FALSE
             ) AS is_markdown_confirmed_as_of_t
@@ -286,7 +288,7 @@ def build_family_week_labels(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build weekly off-cycle markdown-onset labels.")
+    parser = argparse.ArgumentParser(description="Build weekly market-adjusted onset labels.")
     parser.add_argument("--curated-dir", type=Path, default=Path("data/curated"))
     parser.add_argument(
         "--out-path", type=Path, default=Path("data/features/family_week_labels.parquet")

@@ -91,3 +91,63 @@ def test_feature_columns_exclude_all_label_targets() -> None:
         "y_6w",
     }
     assert forbidden.isdisjoint(set(FEATURE_COLUMNS))
+
+
+def test_market_price_index_has_zero_future_leakage(tmp_path: Path) -> None:
+    """A 40% market-wide crash in week t+1 must not alter market_price_index or pi_w at week t."""
+    from heatcheck_ml.labels import LabelConfig, build_labels_sql
+
+    raw_dir = tmp_path / "raw"
+    curated_dir = tmp_path / "curated"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    start_monday = date(2020, 1, 6)
+
+    (raw_dir / "articles.csv").write_text(
+        "article_id,product_code,prod_name,product_type_name,product_group_name,"
+        "colour_group_name,department_name,index_name,section_name,garment_group_name\n"
+        "0100001001,0100001,Item A,Tee,Upper,Black,D,I,S,G\n"
+        "0200001001,0200001,Item B,Tee,Upper,White,D,I,S,G\n",
+        encoding="utf-8",
+    )
+    (raw_dir / "customers.csv").write_text(
+        "customer_id,FN,Active,club_member_status,fashion_news_frequency,age,postal_code\n"
+        "c1,1.0,1.0,ACTIVE,Regularly,30,p1\n",
+        encoding="utf-8",
+    )
+    tx_rows = ["t_dat,customer_id,article_id,price,sales_channel_id"]
+    for w in range(12):
+        day = (start_monday + timedelta(weeks=w, days=1)).isoformat()
+        # Week 10 has a 40% market-wide crash across all families
+        price_a = 0.060 if w >= 10 else 0.100
+        price_b = 0.060 if w >= 10 else 0.100
+        for _ in range(10):
+            tx_rows.append(f"{day},c1,0100001001,{price_a:.3f},2")
+            tx_rows.append(f"{day},c1,0200001001,{price_b:.3f},2")
+    (raw_dir / "transactions_train.csv").write_text("\n".join(tx_rows) + "\n", encoding="utf-8")
+
+    ingest_hm_to_parquet(raw_dir=raw_dir, out_dir=curated_dir)
+
+    wk_t = start_monday + timedelta(weeks=9)
+    week_end_t = (wk_t + timedelta(days=6)).isoformat()
+
+    con = duckdb.connect()
+    try:
+        full_sql = build_labels_sql(curated_dir=curated_dir, config=LabelConfig())
+        trunc_sql = build_labels_sql(
+            curated_dir=curated_dir, config=LabelConfig(), max_t_dat=week_end_t
+        )
+        full_mkt = con.execute(
+            f"SELECT family_id, raw_price_index, market_price_index, price_index "
+            f"FROM ({full_sql}) WHERE week_start = DATE '{wk_t.isoformat()}' ORDER BY family_id"
+        ).fetchall()
+        trunc_mkt = con.execute(
+            f"SELECT family_id, raw_price_index, market_price_index, price_index "
+            f"FROM ({trunc_sql}) WHERE week_start = DATE '{wk_t.isoformat()}' ORDER BY family_id"
+        ).fetchall()
+        assert len(full_mkt) == 2
+        for f_row, t_row in zip(full_mkt, trunc_mkt, strict=True):
+            assert f_row[0] == t_row[0]
+            for fv, tv in zip(f_row[1:], t_row[1:], strict=True):
+                assert _values_match(fv, tv)
+    finally:
+        con.close()

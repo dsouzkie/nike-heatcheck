@@ -222,3 +222,53 @@ def test_sustained_markdown_onset_cooldown_horizons_and_eligibility(tmp_path: Pa
     assert by_week[w(16)][3] == 0
     assert by_week[w(16)][4] is None
     assert by_week[w(16)][5] is None
+
+
+def test_labels_enforce_8_week_minimum_history_for_onsets(tmp_path: Path) -> None:
+    """A family with < 8 weeks of history must never be labeled as a markdown or onset week."""
+    raw_dir = tmp_path / "raw"
+    curated_dir = tmp_path / "curated"
+    out_path = tmp_path / "features" / "family_week_labels.parquet"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    start_monday = date(2020, 1, 6)
+
+    (raw_dir / "articles.csv").write_text(
+        "article_id,product_code,prod_name,product_type_name,product_group_name,"
+        "colour_group_name,department_name,index_name,section_name,garment_group_name\n"
+        "0900001001,0900001,Early Drop Tee,Tee,Upper,Black,D,I,S,G\n"
+        "0900002001,0900002,Anchor Coat,Coat,Upper,Navy,D,I,S,G\n",
+        encoding="utf-8",
+    )
+    (raw_dir / "customers.csv").write_text(
+        "customer_id,FN,Active,club_member_status,fashion_news_frequency,age,postal_code\n"
+        "c1,1.0,1.0,ACTIVE,Regularly,30,p1\n",
+        encoding="utf-8",
+    )
+    tx_rows = ["t_dat,customer_id,article_id,price,sales_channel_id"]
+    for w in range(12):
+        day = (start_monday + timedelta(weeks=w, days=1)).isoformat()
+        # Early Drop Tee drops 30% in weeks 3 and 4 (weeks_since_first_sale < 8)
+        early_price = 0.070 if w in (3, 4) else 0.100
+        for _ in range(6):
+            tx_rows.append(f"{day},c1,0900001001,{early_price:.3f},2")
+        for _ in range(30):
+            tx_rows.append(f"{day},c1,0900002001,0.100,2")
+    (raw_dir / "transactions_train.csv").write_text("\n".join(tx_rows) + "\n", encoding="utf-8")
+
+    ingest_hm_to_parquet(raw_dir=raw_dir, out_dir=curated_dir)
+    build_family_week_labels(curated_dir=curated_dir, out_path=out_path, config=LabelConfig())
+
+    con = duckdb.connect()
+    try:
+        early_flags = con.execute(
+            f"""
+            SELECT
+                SUM(CASE WHEN is_markdown_week THEN 1 ELSE 0 END),
+                SUM(CASE WHEN is_onset_week THEN 1 ELSE 0 END)
+            FROM read_parquet('{out_path.as_posix()}')
+            WHERE family_id = '0900001' AND weeks_since_first_sale < 8
+            """
+        ).fetchone()
+        assert early_flags == (0, 0)
+    finally:
+        con.close()
