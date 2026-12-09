@@ -10,3 +10,36 @@ stages:
     metrics:
       - ../data/curated/profile.json:
           cache: false
+
+  labels:
+    cmd: python -m heatcheck_ml.labels --curated-dir ../data/curated --out-path ../data/features/family_week_labels.parquet
+    deps:
+      - src/heatcheck_ml/labels.py
+      - ../data/curated/transactions
+      - ../data/curated/articles.parquet
+    outs:
+      - ../data/features/family_week_labels.parquet
+
+  features:
+    cmd: python -m heatcheck_ml.features --curated-dir ../data/curated --out-path ../data/features/family_week_features.parquet
+    deps:
+      - src/heatcheck_ml/features.py
+      - src/heatcheck_ml/labels.py
+      - ../data/curated/transactions
+      - ../data/curated/articles.parquet
+      - ../data/curated/customers.parquet
+    outs:
+      - ../data/features/family_week_features.parquet
+
+  validate_labels:
+    cmd: python -m heatcheck_ml.validate_labels --curated-dir ../data/curated --labels-path ../data/features/family_week_labels.parquet --figures-dir ../docs/figures/phase-1 --report-path ../docs/label-validation.md
+    deps:
+      - src/heatcheck_ml/validate_labels.py
+      - ../data/features/family_week_labels.parquet
+    outs:
+      - ../docs/figures/phase-1/onset_seasonality.png:
+          cache: false
+      - ../docs/figures/phase-1/sample_20_families.png:
+          cache: false
+      - ../docs/label-validation.md:
+          cache: false
