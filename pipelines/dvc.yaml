@@ -1,0 +1,12 @@
+stages:
+  ingest:
+    cmd: python -m heatcheck_ml.ingest --raw-dir ../data/raw --out-dir ../data/curated --profile-out ../data/curated/profile.json
+    deps:
+      - src/heatcheck_ml/ingest.py
+    outs:
+      - ../data/curated/transactions
+      - ../data/curated/articles.parquet
+      - ../data/curated/customers.parquet
+    metrics:
+      - ../data/curated/profile.json:
+          cache: false
