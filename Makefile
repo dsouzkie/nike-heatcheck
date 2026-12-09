@@ -28,7 +28,7 @@ test:
 lint:
 	$(PYTHON) -m ruff check pipelines ml-service
 	$(PYTHON) -m ruff format --check pipelines ml-service
-	$(PYTHON) -m mypy pipelines/src ml-service/src
+	$(PYTHON) -m mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
 	cd core-api && ./gradlew spotlessCheck
 	cd web && npm run lint
 

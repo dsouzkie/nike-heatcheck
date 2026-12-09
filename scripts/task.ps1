@@ -49,7 +49,7 @@ switch ($Task) {
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             & $Python -m ruff format --check pipelines ml-service
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            & $Python -m mypy pipelines/src ml-service/src
+            & $Python -m mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
         Push-Location (Join-Path $RepoRoot "core-api")
