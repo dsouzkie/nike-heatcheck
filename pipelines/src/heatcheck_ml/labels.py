@@ -1,4 +1,4 @@
-"""Compute weekly like-for-like price index and markdown-onset labels via DuckDB."""
+"""Compute channel-controlled, market-adjusted weekly price index and markdown-onset labels."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import duckdb
 
 @dataclass(frozen=True)
 class LabelConfig:
-    """Thresholds and eligibility parameters for markdown-onset labeling (ADR-0008)."""
+    """Thresholds and eligibility parameters for off-cycle markdown-onset labeling (ADR-0008)."""
 
     pi_drop_threshold: float = 0.85
     pi_persist_threshold: float = 0.90
@@ -40,54 +40,90 @@ def build_labels_sql(
             CAST(date_trunc('week', t.t_dat) AS DATE) AS week_start,
             a.product_code AS family_id,
             t.article_id,
+            t.sales_channel_id,
             t.price
         FROM read_parquet('{tx_glob}', hive_partitioning=true) AS t
         INNER JOIN read_parquet('{articles_file}') AS a
             ON t.article_id = a.article_id
         {t_dat_filter}
     ),
-    article_week AS (
+    article_channel_week AS (
         SELECT
             family_id,
             article_id,
+            sales_channel_id,
             week_start,
-            COUNT(*)::BIGINT AS article_units,
+            COUNT(*)::BIGINT AS cell_units,
             MEDIAN(price) AS weekly_median_price
         FROM raw_tx
-        GROUP BY family_id, article_id, week_start
+        GROUP BY family_id, article_id, sales_channel_id, week_start
     ),
-    article_pi AS (
+    article_channel_pi AS (
         SELECT
             family_id,
             article_id,
+            sales_channel_id,
             week_start,
-            article_units,
+            cell_units,
             weekly_median_price,
             MEDIAN(weekly_median_price) OVER (
-                PARTITION BY article_id
+                PARTITION BY article_id, sales_channel_id
                 ORDER BY week_start
                 RANGE BETWEEN INTERVAL {ref_days} DAYS PRECEDING
                           AND INTERVAL 7 DAYS PRECEDING
             ) AS ref_price
-        FROM article_week
+        FROM article_channel_week
     ),
-    family_week_base AS (
+    family_week_raw_pi AS (
         SELECT
             family_id,
             week_start,
-            SUM(article_units)::BIGINT AS units_w,
+            SUM(cell_units)::BIGINT AS units_w,
             CASE
-                WHEN SUM(CASE WHEN ref_price > 0 THEN article_units ELSE 0 END) > 0
+                WHEN SUM(cell_units) >= {config.min_weekly_units}
+                 AND SUM(CASE WHEN ref_price > 0 THEN cell_units ELSE 0 END) > 0
                 THEN SUM(
                     CASE WHEN ref_price > 0
-                         THEN (weekly_median_price / ref_price) * article_units
+                         THEN (weekly_median_price / ref_price) * cell_units
                          ELSE 0.0
                     END
-                ) / SUM(CASE WHEN ref_price > 0 THEN article_units ELSE 0 END)
+                ) / SUM(CASE WHEN ref_price > 0 THEN cell_units ELSE 0 END)
+                ELSE NULL
+            END AS raw_price_index
+        FROM article_channel_pi
+        GROUP BY family_id, week_start
+    ),
+    market_weekly_pi AS (
+        SELECT
+            week_start,
+            CASE
+                WHEN SUM(CASE WHEN raw_price_index IS NOT NULL THEN units_w ELSE 0 END) > 0
+                THEN SUM(
+                    CASE WHEN raw_price_index IS NOT NULL
+                         THEN raw_price_index * units_w
+                         ELSE 0.0
+                    END
+                ) / SUM(CASE WHEN raw_price_index IS NOT NULL THEN units_w ELSE 0 END)
+                ELSE NULL
+            END AS market_price_index
+        FROM family_week_raw_pi
+        GROUP BY week_start
+    ),
+    family_week_base AS (
+        SELECT
+            f.family_id,
+            f.week_start,
+            f.units_w,
+            f.raw_price_index,
+            m.market_price_index,
+            CASE
+                WHEN f.raw_price_index IS NOT NULL AND m.market_price_index > 0
+                THEN f.raw_price_index / m.market_price_index
                 ELSE NULL
             END AS price_index
-        FROM article_pi
-        GROUP BY family_id, week_start
+        FROM family_week_raw_pi AS f
+        INNER JOIN market_weekly_pi AS m
+            ON f.week_start = m.week_start
     ),
     family_bounds AS (
         SELECT
@@ -105,6 +141,8 @@ def build_labels_sql(
             cur.family_id,
             cur.week_start,
             cur.units_w,
+            cur.raw_price_index,
+            cur.market_price_index,
             cur.price_index,
             nxt.price_index AS next_week_price_index,
             prv.price_index AS prev_week_price_index,
@@ -127,6 +165,8 @@ def build_labels_sql(
             family_id,
             week_start,
             units_w,
+            raw_price_index,
+            market_price_index,
             price_index,
             weeks_since_first_sale,
             max_week,
@@ -147,6 +187,8 @@ def build_labels_sql(
             family_id,
             week_start,
             units_w,
+            raw_price_index,
+            market_price_index,
             price_index,
             weeks_since_first_sale,
             max_week,
@@ -170,6 +212,8 @@ def build_labels_sql(
         family_id,
         week_start,
         units_w,
+        raw_price_index,
+        market_price_index,
         price_index,
         weeks_since_first_sale,
         is_markdown_week,
@@ -242,7 +286,7 @@ def build_family_week_labels(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Build weekly markdown-onset labels.")
+    parser = argparse.ArgumentParser(description="Build weekly off-cycle markdown-onset labels.")
     parser.add_argument("--curated-dir", type=Path, default=Path("data/curated"))
     parser.add_argument(
         "--out-path", type=Path, default=Path("data/features/family_week_labels.parquet")

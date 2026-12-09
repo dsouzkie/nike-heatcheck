@@ -39,8 +39,8 @@ def _plot_onset_seasonality(
     fig, ax = plt.subplots(figsize=(12, 4.5), dpi=150)
     ax.bar(dates, counts, width=5.5, color="#111111", edgecolor="none")
     ax.set_title(
-        "Detected Markdown Onset Weeks Over Time (PI <= 0.85, Persist <= 0.90)",
-        fontsize=12,
+        "Off-Cycle Markdown Onsets (Channel-Controlled, Market-Adjusted PI <= 0.85/0.90)",
+        fontsize=11,
         fontweight="bold",
         color="#111111",
     )
@@ -121,7 +121,7 @@ def _plot_sample_families(
         ax.axis("off")
 
     fig.suptitle(
-        f"Sampled Product Families ({len(family_ids)}): Price Index PI(f, w) and Detected Onsets",
+        f"Sampled Families ({len(family_ids)}): Channel-Controlled, Market-Adjusted PI(f, w)",
         fontsize=12,
         fontweight="bold",
         y=0.995,

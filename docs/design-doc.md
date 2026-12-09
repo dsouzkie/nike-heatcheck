@@ -57,7 +57,7 @@ Cross-cutting: OpenTelemetry Collector → Prometheus, Grafana, Loki; GitHub Act
 ## 4. Capacity & Performance Estimates
 
 - **Raw dataset scale (measured in Phase 0):** `31,788,324` transactions (`2018-09-20` to `2020-09-22`), `105,542` articles across `47,224` product families (`product_code`), `1,371,980` customers.
-- **Weekly family-week table size (measured in Phase 1):** `1,210,518` total `(family_id, week_start)` rows; `334,258` eligible `N=4` training/evaluation rows (`40,551` detected onsets; `17.81%` positive rate at `0.85/0.90` thresholds).
+- **Weekly family-week table size (measured in Phase 1):** `1,210,518` total `(family_id, week_start)` rows; `367,910` eligible `N=4` training/evaluation rows (`18,231` channel-controlled, market-adjusted off-cycle onsets; `11.12%` positive rate at `0.85/0.90` thresholds).
 - **Target SLOs (to be validated in Phase 7):**
   - Watchlist read (`GET /v1/families`): p95 < 200 ms.
   - Single-family scoring (`ml-service /score`): p95 < 150 ms locally (Phase 3).

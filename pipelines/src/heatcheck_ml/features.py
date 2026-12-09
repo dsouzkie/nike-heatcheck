@@ -78,6 +78,18 @@ def build_features_sql(
             ON t.customer_id = c.customer_id
         {t_dat_filter}
     ),
+    article_channel_week AS (
+        SELECT
+            family_id,
+            ANY_VALUE(product_type_name) AS product_type_name,
+            article_id,
+            sales_channel_id,
+            week_start,
+            COUNT(*)::BIGINT AS cell_units,
+            MEDIAN(price) AS weekly_median_price
+        FROM raw_tx
+        GROUP BY family_id, article_id, sales_channel_id, week_start
+    ),
     article_week AS (
         SELECT
             family_id,
@@ -96,6 +108,23 @@ def build_features_sql(
         FROM article_week
         GROUP BY article_id
     ),
+    article_channel_pi AS (
+        SELECT
+            family_id,
+            product_type_name,
+            article_id,
+            sales_channel_id,
+            week_start,
+            cell_units,
+            weekly_median_price,
+            MEDIAN(weekly_median_price) OVER (
+                PARTITION BY article_id, sales_channel_id
+                ORDER BY week_start
+                RANGE BETWEEN INTERVAL {ref_days} DAYS PRECEDING
+                          AND INTERVAL 7 DAYS PRECEDING
+            ) AS ref_price
+        FROM article_channel_week
+    ),
     article_pi AS (
         SELECT
             aw.family_id,
@@ -104,35 +133,58 @@ def build_features_sql(
             aw.week_start,
             aw.article_units,
             aw.weekly_median_price,
-            afw.article_first_sale_week,
-            MEDIAN(aw.weekly_median_price) OVER (
-                PARTITION BY aw.article_id
-                ORDER BY aw.week_start
-                RANGE BETWEEN INTERVAL {ref_days} DAYS PRECEDING
-                          AND INTERVAL 7 DAYS PRECEDING
-            ) AS ref_price
+            afw.article_first_sale_week
         FROM article_week AS aw
         INNER JOIN article_first_week AS afw
             ON aw.article_id = afw.article_id
     ),
-    family_week_price AS (
+    family_week_raw_price AS (
         SELECT
             family_id,
             ANY_VALUE(product_type_name) AS product_type_name,
             week_start,
-            SUM(article_units)::BIGINT AS units_w,
+            SUM(cell_units)::BIGINT AS units_w,
             CASE
-                WHEN SUM(CASE WHEN ref_price > 0 THEN article_units ELSE 0 END) > 0
+                WHEN SUM(cell_units) >= {cfg.min_weekly_units}
+                 AND SUM(CASE WHEN ref_price > 0 THEN cell_units ELSE 0 END) > 0
                 THEN SUM(
                     CASE WHEN ref_price > 0
-                         THEN (weekly_median_price / ref_price) * article_units
+                         THEN (weekly_median_price / ref_price) * cell_units
                          ELSE 0.0
                     END
-                ) / SUM(CASE WHEN ref_price > 0 THEN article_units ELSE 0 END)
+                ) / SUM(CASE WHEN ref_price > 0 THEN cell_units ELSE 0 END)
+                ELSE NULL
+            END AS raw_pi_w
+        FROM article_channel_pi
+        GROUP BY family_id, week_start
+    ),
+    market_week_price AS (
+        SELECT
+            week_start,
+            CASE
+                WHEN SUM(CASE WHEN raw_pi_w IS NOT NULL THEN units_w ELSE 0 END) > 0
+                THEN SUM(
+                    CASE WHEN raw_pi_w IS NOT NULL THEN raw_pi_w * units_w ELSE 0.0 END
+                ) / SUM(CASE WHEN raw_pi_w IS NOT NULL THEN units_w ELSE 0 END)
+                ELSE NULL
+            END AS market_pi_w
+        FROM family_week_raw_price
+        GROUP BY week_start
+    ),
+    family_week_price AS (
+        SELECT
+            f.family_id,
+            f.product_type_name,
+            f.week_start,
+            f.units_w,
+            CASE
+                WHEN f.raw_pi_w IS NOT NULL AND m.market_pi_w > 0
+                THEN f.raw_pi_w / m.market_pi_w
                 ELSE NULL
             END AS pi_w
-        FROM article_pi
-        GROUP BY family_id, week_start
+        FROM family_week_raw_price AS f
+        INNER JOIN market_week_price AS m
+            ON f.week_start = m.week_start
     ),
     family_week_channel_age AS (
         SELECT

@@ -22,10 +22,11 @@ This walkthrough explains how HeatCheck turns 31.79M raw H&M transactions into l
    - Verified with `pipelines/tests/test_leakage.py`: for sampled `(family_id, week_start)` rows, transactions are truncated strictly at `t_dat <= week_end(t)` and every single feature column is asserted equal to the full-dataset feature table.
 
 4. **Real H&M Label Validation (`pipelines/src/heatcheck_ml/validate_labels.py` → [docs/label-validation.md](../label-validation.md))**
-   - Generated real-data figures and sensitivity metrics:
-     - `1,210,518` total family-weeks; `334,258` eligible `N=4` rows; `40,551` detected onsets.
-     - Positive rate at primary `0.85 / 0.90` thresholds: `8.92%` (`N=2`), `17.81%` (`N=4`), `25.66%` (`N=6`), shifting smoothly across `0.80/0.85` (`15.24%` for `N=4`) and `0.90/0.95` (`21.81%` for `N=4`).
-     - Peak onset weeks align directly with real retail clearance calendars: mid-June summer sales (`2020-06-15`: 2,658; `2019-06-17`: 2,130), mid-December winter sales (`2018-12-17`: 2,086; `2019-12-16`: 1,905), and Black Friday (`2019-11-25`: 1,113).
+   - After Phase 1 review, we amended ADR-0008 to (a) compute `ref_price` at the `(article_id, sales_channel_id, week_start)` grain so online/store price differences cannot fake markdowns, (b) gate `raw_price_index` on `units_w >= 5` to eliminate low-volume price spikes, and (c) divide by the global weekly `market_price_index` (`rel_pi = raw_pi / market_pi`) so market-wide seasonal promos cancel out and the target captures **off-cycle or deeper-than-market markdowns**.
+   - Measured impact on the 31.79M-row H&M dataset:
+     - `1,210,518` total family-weeks; `367,910` eligible `N=4` rows; `18,231` off-cycle onsets (down 55% from `40,551` raw unadjusted onsets).
+     - Positive rate at primary `0.85 / 0.90` thresholds: `5.66%` (`N=2`), `11.12%` (`N=4`), `15.85%` (`N=6`), shifting smoothly across `0.80/0.85` (`9.47%` for `N=4`) and `0.90/0.95` (`13.27%` for `N=4`).
+     - Black Friday (`2019-11-25`) dropped out of the top 5 onset weeks, replaced by `2020-03-02` (638 onsets, early COVID demand shock), while June/December peaks dropped by ~50% (retaining only families discounted deeper than the market-wide sale).
 
 5. **DVC Pipeline Stages (`pipelines/dvc.yaml`)**
    - Added `labels`, `features`, and `validate_labels` stages downstream of `ingest`.

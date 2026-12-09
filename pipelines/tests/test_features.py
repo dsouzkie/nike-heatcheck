@@ -23,6 +23,7 @@ def _write_feature_fixture(raw_dir: Path) -> None:
                 "0500001001,0500001,Core Runner,Sneakers,Shoes,Black,D,I,S,G",
                 "0500001002,0500001,Core Runner,Sneakers,Shoes,White,D,I,S,G",
                 "0500002001,0500002,Peer Runner,Sneakers,Shoes,Red,D,I,S,G",
+                "0500003001,0500003,Anchor Boot,Boots,Shoes,Brown,D,I,S,G",
             ]
         )
         + "\n",
@@ -61,10 +62,14 @@ def _write_feature_fixture(raw_dir: Path) -> None:
             tx_rows.append(f"{day},{buyer_new},0500001002,0.080,2")
             tx_rows.append(f"{day},c1,0500001002,0.080,1")
 
-        # Peer family 0500002: drops to markdown at week 9 (0.080) and week 10 (0.085)
-        peer_price = 0.080 if w == 9 else (0.085 if w == 10 else 0.100)
+        # Peer family 0500002: drops to off-cycle markdown at week 9 (0.075) and week 10 (0.080)
+        peer_price = 0.075 if w == 9 else (0.080 if w == 10 else 0.100)
         for _ in range(5):
             tx_rows.append(f"{day},c1,0500002001,{peer_price:.3f},2")
+
+        # Anchor family in another product_type_name so market_pi stays ~1.0
+        for _ in range(30):
+            tx_rows.append(f"{day},c1,0500003001,0.100,2")
 
     (raw_dir / "transactions_train.csv").write_text("\n".join(tx_rows) + "\n", encoding="utf-8")
 
