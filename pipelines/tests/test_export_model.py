@@ -7,7 +7,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from heatcheck_ml.export_model import NativeModelBundle, export_native_bundle
+from heatcheck_ml.export_model import (
+    NativeModelBundle,
+    export_native_bundle,
+    select_training_rows,
+)
 from heatcheck_ml.features import FEATURE_COLUMNS
 from heatcheck_ml.train import PooledOofCalibratedLgbm
 
@@ -73,3 +77,15 @@ def test_native_bundle_export_and_reload_match_offline_within_1e9(tmp_path: Path
 
     assert np.allclose(raw_loaded, raw_offline, rtol=0.0, atol=1e-9)
     assert np.allclose(cal_loaded, cal_offline, rtol=0.0, atol=1e-9)
+
+
+def test_select_training_rows_excludes_rows_whose_label_window_exceeds_cutoff() -> None:
+    """Every training row must have week_start + (N + 1) weeks <= data_cutoff."""
+    df = _tiny_train_df(n_weeks=20, n_fams=5)
+    cutoff = date(2020, 1, 20)
+    selected = select_training_rows(df, data_cutoff=cutoff, horizon_weeks=4)
+    assert len(selected) > 0
+    max_allowed_week = cutoff - timedelta(weeks=5)  # N + 1 = 5 weeks
+    assert selected["week_start"].max() <= max_allowed_week
+    for wk in selected["week_start"]:
+        assert wk + timedelta(weeks=5) <= cutoff

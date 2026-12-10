@@ -6,7 +6,7 @@ import argparse
 import json
 import pickle
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,8 +20,18 @@ from heatcheck_ml.explain import ShapReason, format_reason_text
 from heatcheck_ml.features import FEATURE_COLUMNS
 from heatcheck_ml.train import DEFAULT_LGBM_PARAMS, PooledOofCalibratedLgbm
 
-DEFAULT_DATA_CUTOFF = "2020-04-20"
+DEFAULT_DATA_CUTOFF = "2020-05-25"
 DEFAULT_MODEL_VERSION = "lgbm-oof-sigmoid-v2"
+
+
+def select_training_rows(
+    df: pd.DataFrame,
+    data_cutoff: date,
+    horizon_weeks: int = 4,
+) -> pd.DataFrame:
+    """Keep only rows whose full label + persistence window (week_start + N + 1) <= data_cutoff."""
+    max_train_week = data_cutoff - timedelta(weeks=horizon_weeks + 1)
+    return df[df["week_start"] <= max_train_week].copy()
 
 
 def _logit(p: np.ndarray) -> np.ndarray:
@@ -158,6 +168,8 @@ def export_native_bundle(
         "training_window": {
             "train_start": str(train_df["week_start"].min()),
             "train_end": str(train_df["week_start"].max()),
+            "label_horizon_weeks": 4,
+            "max_label_window_end": str(train_df["week_start"].max() + timedelta(weeks=5)),
             "data_cutoff": data_cutoff,
             "n_rows": int(len(train_df)),
         },
@@ -183,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
 
     df, _ = load_modeling_dataset(args.features_path, args.labels_path)
     cutoff_date = date.fromisoformat(args.data_cutoff)
-    train_df = df[df["week_start"] <= cutoff_date].copy()
+    train_df = select_training_rows(df, data_cutoff=cutoff_date, horizon_weeks=4)
 
     # Reuse Phase 2 validation-tuned hyperparams if present; never re-tune on holdout.
     params = dict(DEFAULT_LGBM_PARAMS)

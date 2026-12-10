@@ -30,15 +30,19 @@ This walkthrough explains the stateless FastAPI inference service (`ml-service/`
 
 ## 2. Measured Verification Results
 
-- **Training-Serving Skew (`ml-service/tests/test_training_serving_skew.py`):**
-  - Service `/score` (`raw_score` & `calibrated_prob`) matches offline `PooledOofCalibratedLgbm` within **`<= 1e-9`** across 25 rows (including `NaN` features).
+- **Snapshot Parity & Training-Serving Skew (`ml-service/tests/test_training_serving_skew.py`):**
+  - Across **240 sampled `(family_id, week_start)` rows spanning 8 distinct weeks**, `feature_snapshot.parquet` matches `family_week_features.parquet` exactly, and service `/score` (`raw_score` & `calibrated_prob`) matches offline `PooledOofCalibratedLgbm` within **`<= 1e-9`** (including `NaN` features).
+- **Label-Window Cutoff (`pipelines/tests/test_export_model.py`):**
+  - `select_training_rows` enforces `week_start + 5 weeks <= data_cutoff` (`2020-05-25`), so `train_end = 2020-04-20` and zero training rows have label windows extending past `data_cutoff` or into the spent holdout (`2020-06-01`–`2020-08-17`).
 - **API-vs-Job Flag Agreement (`pipelines/tests/test_score_week.py`):**
   - `POST /score` on the full weekly cohort matches `score_week` on `raw_score` (`<= 1e-9`), `calibrated_prob` (`<= 1e-9`), exact rank, and top-`K` flag set.
-- **Real `uvicorn` HTTP Latency Benchmark (`ml-service/scripts/bench_score.py`):**
-  - **Hardware:** `Windows-11-10.0.22621-SP0`, Intel 24-core CPU, Python `3.13.7`
-  - **Cold start (process spawn → `/health` 200):** `2,828.2 ms`
-  - **Single-family `POST /score` (200 measured HTTP requests, 20 warm-up excluded):**
-    - **p50:** `1.17 ms` | **p95:** `1.26 ms` (acceptance bar `< 150 ms`) | **p99:** `1.44 ms`
+- **Real `uvicorn` HTTP Latency Benchmark (`ml-service/scripts/bench_score.py`, local process):**
+  - **Hardware:** `Windows-11-10.0.22621-SP0`, Intel 24-core CPU (`Intel64 Family 6 Model 183 Stepping 1`), Python `3.13.7`
+  - **Cold start (process spawn → `/health` 200):** `2,810.8 ms` (`20` warm-up requests excluded; **200 distinct families**)
+  - **`/score` (200 requests):** p50 `1.18 ms` | **p95 `1.55 ms`** (`< 150 ms` target) | p99 `2.01 ms`
+  - **`/explain` (50 requests, snapshot lookup + SHAP):** p50 `27.26 ms` | **p95 `29.32 ms`** | p99 `30.44 ms`
+  - **`/whatif` (50 requests, snapshot lookup + `[p1, p99]` bounds + re-score):** p50 `21.43 ms` | **p95 `24.74 ms`** | p99 `25.32 ms`
+  - **Docker container `HEALTHCHECK` & container benchmark:** `TBD (Docker Desktop daemon was stopped during Phase 3.1; run docker build + bench_score.py --base-url http://127.0.0.1:8001 once Docker Desktop is started)`.
 
 ---
 
