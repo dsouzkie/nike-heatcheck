@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+import json
+import logging
 import os
+import re
+import secrets
+import time
+from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import PlainTextResponse
 
 from heatcheck_ml_service.model_store import FeatureSnapshotStore, ServingModel
 from heatcheck_ml_service.schemas import (
@@ -21,6 +29,10 @@ from heatcheck_ml_service.schemas import (
     WhatIfRequest,
     WhatIfResponse,
 )
+
+logger = logging.getLogger("heatcheck.ml_service")
+TRACEPARENT_RE = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
+ALLOWED_METRIC_ROUTES = {"/health", "/score", "/explain", "/whatif", "/metrics"}
 
 
 def create_app(
@@ -43,6 +55,59 @@ def create_app(
             "SHAP log-odds explanations, and p1/p99-bounded counterfactual sensitivity."
         ),
     )
+
+    request_counts: dict[tuple[str, str, str], int] = defaultdict(int)
+    latency_sum_ms: dict[tuple[str, str], float] = defaultdict(float)
+
+    @app.middleware("http")
+    async def trace_and_metrics_middleware(request: Request, call_next: Any) -> Response:
+        incoming = request.headers.get("traceparent", "").strip().lower()
+        match = TRACEPARENT_RE.match(incoming)
+        trace_id = match.group(1) if match and match.group(1) != "0" * 32 else secrets.token_hex(16)
+        span_id = secrets.token_hex(8)
+        start = time.perf_counter()
+        response: Response = await call_next(request)
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        response.headers["X-Trace-Id"] = trace_id
+
+        route_label = request.url.path if request.url.path in ALLOWED_METRIC_ROUTES else "/other"
+        request_counts[(request.method, route_label, str(response.status_code))] += 1
+        latency_sum_ms[(request.method, route_label)] += elapsed_ms
+
+        logger.info(
+            json.dumps(
+                {
+                    "service": "ml-service",
+                    "trace_id": trace_id,
+                    "span_id": span_id,
+                    "method": request.method,
+                    "route": route_label,
+                    "status": response.status_code,
+                    "duration_ms": round(elapsed_ms, 2),
+                }
+            )
+        )
+        return response
+
+    @app.get("/metrics", include_in_schema=False, response_class=PlainTextResponse)
+    def metrics() -> PlainTextResponse:
+        lines = [
+            "# HELP ml_service_http_requests_total Total HTTP requests by normalized route",
+            "# TYPE ml_service_http_requests_total counter",
+        ]
+        for (method, route, status), count in sorted(request_counts.items()):
+            lbl = f'method="{method}",route="{route}",status="{status}"'
+            lines.append(f"ml_service_http_requests_total{{{lbl}}} {count}")
+        lines.extend(
+            [
+                "# HELP ml_service_http_request_duration_ms_sum Cumulative latency in ms",
+                "# TYPE ml_service_http_request_duration_ms_sum counter",
+            ]
+        )
+        for (method, route), total_ms in sorted(latency_sum_ms.items()):
+            lbl = f'method="{method}",route="{route}"'
+            lines.append(f"ml_service_http_request_duration_ms_sum{{{lbl}}} {total_ms:.3f}")
+        return PlainTextResponse("\n".join(lines) + "\n", media_type="text/plain; version=0.0.4")
 
     def _resolve_features(
         family_id: str, week: str | None, direct: dict[str, float | None] | None
