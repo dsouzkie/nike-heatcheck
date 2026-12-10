@@ -20,6 +20,7 @@ import com.heatcheck.application.port.RateLimiter;
 import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.application.service.HeatCheckApplicationService;
 import com.heatcheck.domain.IdempotencyConflictException;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.NotFoundException;
 import com.heatcheck.domain.ProductFamilyId;
 import java.nio.charset.StandardCharsets;
@@ -200,6 +201,26 @@ class CoreApiWebTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.missingFlagCount").value(1))
         .andExpect(jsonPath("$.missingFamilyIds[0]").value("0828047"));
+  }
+
+  @Test
+  void simulationOutageReturns503ProblemJson() throws Exception {
+    when(rateLimiter.tryConsume(any())).thenReturn(new RateLimiter.RateLimitDecision(true, 10, 0));
+    when(service.runSimulation(eq("sim-outage-1"), any(), any(), anyList()))
+        .thenThrow(new MlServiceUnavailableException("ml-service circuit breaker is OPEN"));
+
+    String body =
+        "{\"familyId\":\"0828047\",\"week\":\"2020-05-25\","
+            + "\"edits\":[{\"feature\":\"active_variants\",\"mode\":\"multiply\",\"value\":0.8}]}";
+    mvc.perform(
+            post("/v1/simulations")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_PLANNER")))
+                .header("Idempotency-Key", "sim-outage-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isServiceUnavailable())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(503));
   }
 
   private static String base64Url(String text) {

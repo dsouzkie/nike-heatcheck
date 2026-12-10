@@ -42,9 +42,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Spotless, tests, ArchUnit, and JaCoCo coverage gate
+      - name: Verify Docker daemon for Testcontainers
+        run: docker info --format '{{.ServerVersion}}'
+      - name: Spotless, unit + Testcontainers integration tests, ArchUnit, and JaCoCo gate
         working-directory: core-api
-        run: gradle check
+        run: ./gradlew check --no-daemon
 
   web:
     name: Web (React + TypeScript)

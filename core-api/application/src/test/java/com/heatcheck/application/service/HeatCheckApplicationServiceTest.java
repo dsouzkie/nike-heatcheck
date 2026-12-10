@@ -2,6 +2,7 @@ package com.heatcheck.application.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -14,6 +15,7 @@ import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.domain.Flag;
 import com.heatcheck.domain.FlagStatus;
 import com.heatcheck.domain.IdempotencyConflictException;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.NotFoundException;
 import com.heatcheck.domain.ProductFamily;
 import com.heatcheck.domain.ProductFamilyId;
@@ -147,5 +149,22 @@ class HeatCheckApplicationServiceTest {
     service.completeScoringRun();
     assertThrows(
         NotFoundException.class, () -> service.getFamilyDetail(new ProductFamilyId("MISSING")));
+  }
+
+  @Test
+  void explanationDegradesToStaleStoredScoreWhenMlServiceUnavailable() {
+    ProductFamilyId fam = new ProductFamilyId("0828047");
+    LocalDate wk = LocalDate.of(2020, 5, 25);
+    WeeklyRiskScore score = new WeeklyRiskScore(fam, wk, 0.72, 0.31, 1, true, "v2");
+
+    when(store.findActiveModelVersion()).thenReturn(Optional.of("v2"));
+    when(store.findStoredReasons(fam, wk, "v2")).thenReturn(List.of());
+    when(mlService.explain(fam, wk, 5))
+        .thenThrow(new MlServiceUnavailableException("circuit open"));
+    when(store.findFamilyTimeline(fam)).thenReturn(List.of(score));
+
+    MlServicePort.ExplanationResult result = service.getExplanation(fam, wk);
+    assertTrue(result.stale());
+    assertEquals(0.72, result.rawScore(), 1e-9);
   }
 }

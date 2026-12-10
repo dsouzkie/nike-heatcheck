@@ -3,9 +3,11 @@ package com.heatcheck.application.service;
 import com.heatcheck.application.port.CacheInvalidationPort;
 import com.heatcheck.application.port.MlServicePort;
 import com.heatcheck.application.port.ScoreStorePort;
+import com.heatcheck.application.port.WatchlistCachePort;
 import com.heatcheck.domain.Flag;
 import com.heatcheck.domain.FlagStatus;
 import com.heatcheck.domain.IdempotencyConflictException;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.ModelVersion;
 import com.heatcheck.domain.NotFoundException;
 import com.heatcheck.domain.ProductFamily;
@@ -28,6 +30,7 @@ public class HeatCheckApplicationService {
   private final ScoreStorePort store;
   private final MlServicePort mlService;
   private final CacheInvalidationPort cacheInvalidation;
+  private final WatchlistCachePort watchlistCache;
   private final Clock clock;
 
   public HeatCheckApplicationService(
@@ -35,9 +38,19 @@ public class HeatCheckApplicationService {
       MlServicePort mlService,
       CacheInvalidationPort cacheInvalidation,
       Clock clock) {
+    this(store, mlService, cacheInvalidation, WatchlistCachePort.noop(), clock);
+  }
+
+  public HeatCheckApplicationService(
+      ScoreStorePort store,
+      MlServicePort mlService,
+      CacheInvalidationPort cacheInvalidation,
+      WatchlistCachePort watchlistCache,
+      Clock clock) {
     this.store = store;
     this.mlService = mlService;
     this.cacheInvalidation = cacheInvalidation;
+    this.watchlistCache = watchlistCache;
     this.clock = clock;
   }
 
@@ -51,6 +64,10 @@ public class HeatCheckApplicationService {
             : store
                 .findLatestScoredWeek()
                 .orElseThrow(() -> new NotFoundException("No weekly scores available yet"));
+    Optional<WatchlistPage> cached = watchlistCache.get(week, minRisk, page, size);
+    if (cached.isPresent()) {
+      return cached.get();
+    }
     String modelVersion =
         store
             .findActiveModelVersion()
@@ -58,7 +75,9 @@ public class HeatCheckApplicationService {
     List<ScoreStorePort.WatchlistRow> rows =
         store.queryWatchlist(week, modelVersion, minRisk, page, size);
     long total = store.countWatchlist(week, modelVersion, minRisk);
-    return new WatchlistPage(week, modelVersion, page, size, total, rows);
+    WatchlistPage result = new WatchlistPage(week, modelVersion, page, size, total, rows);
+    watchlistCache.put(week, minRisk, page, size, result);
+    return result;
   }
 
   public FamilyDetail getFamilyDetail(ProductFamilyId familyId) {
@@ -86,7 +105,25 @@ public class HeatCheckApplicationService {
       return new MlServicePort.ExplanationResult(
           match.rawScore(), match.calibratedProb(), match.modelVersion(), stored, false);
     }
-    return mlService.explain(familyId, weekStart, 5);
+    try {
+      return mlService.explain(familyId, weekStart, 5);
+    } catch (MlServiceUnavailableException ex) {
+      // Degrade gracefully: serve last stored weekly score marked stale=true (ADR-0020)
+      List<WeeklyRiskScore> timeline = store.findFamilyTimeline(familyId);
+      Optional<WeeklyRiskScore> fallback =
+          timeline.stream()
+              .filter(s -> s.weekStart().equals(weekStart))
+              .findFirst()
+              .or(() -> timeline.stream().findFirst());
+      if (fallback.isPresent()) {
+        WeeklyRiskScore last = fallback.get();
+        List<Reason> lastReasons =
+            store.findStoredReasons(familyId, last.weekStart(), last.modelVersion());
+        return new MlServicePort.ExplanationResult(
+            last.rawScore(), last.calibratedProb(), last.modelVersion(), lastReasons, true);
+      }
+      throw ex;
+    }
   }
 
   public Flag updateFlag(UUID flagId, FlagStatus nextStatus, String note, String actor) {

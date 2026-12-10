@@ -124,14 +124,15 @@ def test_weekly_job_persists_snapshot_emits_uuid5_events_and_matches_api_flags(
         "is_flagged",
         "model_version",
     }
+    pq_path = (scores_dir / f"week={target_week}" / "scores.parquet").as_posix()
     con_check = duckdb.connect()
     try:
         pq_rows = (
             con_check.execute(
-                f"SELECT family_id, CAST(week_start AS VARCHAR) AS week_start, raw_score, "
-                f"calibrated_prob, rank, is_flagged, model_version "
-                f"FROM read_parquet('{(scores_dir / f'week={target_week}' / 'scores.parquet').as_posix()}') "
-                f"ORDER BY rank ASC"
+                "SELECT family_id, CAST(week_start AS VARCHAR) AS week_start, raw_score, "
+                "calibrated_prob, rank, is_flagged, model_version "
+                f"FROM read_parquet('{pq_path}') "
+                "ORDER BY rank ASC"
             )
             .df()
             .to_dict(orient="records")

@@ -2,46 +2,119 @@ package com.heatcheck.adapters.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.heatcheck.application.port.MlServicePort;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.ProductFamilyId;
 import com.heatcheck.domain.Reason;
+import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.core.IntervalFunction;
+import io.github.resilience4j.retry.Retry;
+import io.github.resilience4j.retry.RetryConfig;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 /**
- * HTTP client calling ml-service /explain and /whatif using (family_id, week) DTOs (ADR-0014).
- * Resilience4j circuit breaker, jittered retries, and stale fallback wrap this adapter in Phase 4b.
+ * HTTP client calling ml-service /explain and /whatif using (family_id, week) DTOs (ADR-0014) with
+ * explicit timeouts, jittered retries, and a Resilience4j circuit breaker (ADR-0020).
  */
 @Component
 public class HttpMlServiceAdapter implements MlServicePort {
 
   private final RestClient restClient;
   private final ObjectMapper objectMapper;
+  private final CircuitBreaker circuitBreaker;
+  private final Retry retry;
 
+  @Autowired
   public HttpMlServiceAdapter(
       @Value("${heatcheck.ml-service.base-url:http://localhost:8001}") String baseUrl,
+      @Value("${heatcheck.ml-service.connect-timeout-ms:2000}") int connectTimeoutMs,
+      @Value("${heatcheck.ml-service.read-timeout-ms:3000}") int readTimeoutMs,
+      @Value("${heatcheck.ml-service.retry-max-attempts:3}") int retryMaxAttempts,
+      @Value("${heatcheck.ml-service.retry-initial-wait-ms:100}") long retryInitialWaitMs,
+      @Value("${heatcheck.ml-service.cb-sliding-window-size:6}") int cbWindowSize,
+      @Value("${heatcheck.ml-service.cb-failure-rate-threshold:50.0}") float cbFailureRate,
+      @Value("${heatcheck.ml-service.cb-wait-open-ms:10000}") long cbWaitOpenMs,
+      @Value("${heatcheck.ml-service.cb-half-open-calls:2}") int cbHalfOpenCalls,
       ObjectMapper objectMapper) {
-    this.restClient = RestClient.builder().baseUrl(baseUrl).build();
+    SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+    factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
+    factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
+    this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
     this.objectMapper = objectMapper;
+
+    CircuitBreakerConfig cbConfig =
+        CircuitBreakerConfig.custom()
+            .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
+            .slidingWindowSize(cbWindowSize)
+            .minimumNumberOfCalls(cbWindowSize)
+            .failureRateThreshold(cbFailureRate)
+            .waitDurationInOpenState(Duration.ofMillis(cbWaitOpenMs))
+            .permittedNumberOfCallsInHalfOpenState(cbHalfOpenCalls)
+            .automaticTransitionFromOpenToHalfOpenEnabled(false)
+            .ignoreExceptions(HttpClientErrorException.class)
+            .build();
+    this.circuitBreaker = CircuitBreaker.of("ml-service", cbConfig);
+
+    RetryConfig retryConfig =
+        RetryConfig.custom()
+            .maxAttempts(retryMaxAttempts)
+            .intervalFunction(
+                IntervalFunction.ofExponentialRandomBackoff(
+                    Duration.ofMillis(retryInitialWaitMs), 2.0, 0.5))
+            .ignoreExceptions(HttpClientErrorException.class, CallNotPermittedException.class)
+            .build();
+    this.retry = Retry.of("ml-service", retryConfig);
+  }
+
+  public CircuitBreaker circuitBreaker() {
+    return circuitBreaker;
+  }
+
+  private <T> T executeResilient(String operation, Supplier<T> call) {
+    Supplier<T> withCb = CircuitBreaker.decorateSupplier(circuitBreaker, call);
+    Supplier<T> withRetry = Retry.decorateSupplier(retry, withCb);
+    try {
+      return withRetry.get();
+    } catch (HttpClientErrorException ex) {
+      throw new IllegalArgumentException(
+          "ml-service rejected " + operation + " with HTTP " + ex.getStatusCode().value(), ex);
+    } catch (CallNotPermittedException ex) {
+      throw new MlServiceUnavailableException(
+          "ml-service circuit breaker is OPEN for " + operation, ex);
+    } catch (Exception ex) {
+      throw new MlServiceUnavailableException(
+          "ml-service call failed for " + operation + ": " + ex.getMessage(), ex);
+    }
   }
 
   @Override
   public ExplanationResult explain(ProductFamilyId familyId, LocalDate weekStart, int topK) {
     MlExplainRequest req = new MlExplainRequest(familyId.value(), weekStart.toString(), topK);
     MlExplainResponse resp =
-        restClient
-            .post()
-            .uri("/explain")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(req)
-            .retrieve()
-            .body(MlExplainResponse.class);
+        executeResilient(
+            "/explain",
+            () ->
+                restClient
+                    .post()
+                    .uri("/explain")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(req)
+                    .retrieve()
+                    .body(MlExplainResponse.class));
     if (resp == null) {
-      throw new IllegalStateException("Empty response from ml-service /explain");
+      throw new MlServiceUnavailableException("Empty response from ml-service /explain");
     }
     List<Reason> reasons =
         resp.reasons().stream()
@@ -66,15 +139,18 @@ public class HttpMlServiceAdapter implements MlServicePort {
         edits.stream().map(e -> new MlFeatureEdit(e.feature(), e.mode(), e.value())).toList();
     MlWhatIfRequest req = new MlWhatIfRequest(familyId.value(), weekStart.toString(), mlEdits);
     MlWhatIfResponse resp =
-        restClient
-            .post()
-            .uri("/whatif")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(req)
-            .retrieve()
-            .body(MlWhatIfResponse.class);
+        executeResilient(
+            "/whatif",
+            () ->
+                restClient
+                    .post()
+                    .uri("/whatif")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(req)
+                    .retrieve()
+                    .body(MlWhatIfResponse.class));
     if (resp == null) {
-      throw new IllegalStateException("Empty response from ml-service /whatif");
+      throw new MlServiceUnavailableException("Empty response from ml-service /whatif");
     }
     String rawJson;
     try {

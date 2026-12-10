@@ -2,6 +2,7 @@ package com.heatcheck.adapters.web;
 
 import com.heatcheck.domain.IdempotencyConflictException;
 import com.heatcheck.domain.InvalidTransitionException;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.NotFoundException;
 import com.heatcheck.domain.RateLimitExceededException;
 import java.net.URI;
@@ -54,6 +55,16 @@ public class GlobalExceptionHandler {
   public ResponseEntity<ProblemDetail> handlePayloadTooLarge(PayloadTooLargeException ex) {
     return problem(
         HttpStatus.PAYLOAD_TOO_LARGE, "payload-too-large", "Payload Too Large", ex.getMessage());
+  }
+
+  @ExceptionHandler(MlServiceUnavailableException.class)
+  public ResponseEntity<ProblemDetail> handleMlServiceUnavailable(
+      MlServiceUnavailableException ex) {
+    return problem(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "ml-service-unavailable",
+        "ML Service Unavailable",
+        ex.getMessage());
   }
 
   @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class})

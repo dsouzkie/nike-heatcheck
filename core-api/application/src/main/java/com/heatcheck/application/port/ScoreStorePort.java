@@ -48,6 +48,21 @@ public interface ScoreStorePort {
    */
   List<UnreconciledFlag> findUnreconciledFlags(LocalDate weekStart);
 
+  boolean weeklyScoreExists(ProductFamilyId familyId, LocalDate weekStart, String modelVersion);
+
+  /**
+   * Idempotently persists a flag and its top SHAP reasons from a {@code FlagRaised} event. Never
+   * resets an {@code ACKNOWLEDGED}, {@code DISMISSED}, or {@code RESOLVED} flag back to {@code
+   * NEW}.
+   */
+  void upsertFlagFromEvent(
+      UUID eventId,
+      ProductFamilyId familyId,
+      LocalDate weekStart,
+      String modelVersion,
+      List<Reason> reasons,
+      java.time.Instant processedAt);
+
   record UnreconciledFlag(
       ProductFamilyId familyId, LocalDate weekStart, String modelVersion, int rank) {}
 

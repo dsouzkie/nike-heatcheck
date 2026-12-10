@@ -14,8 +14,26 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
 
 heatcheck:
+  kafka:
+    enabled: ${KAFKA_ENABLED:true}
+    flags-topic: heatcheck.flags.v1
+    group-id: heatcheck-core-api
+    retry-max-attempts: 4
+    retry-initial-interval-ms: 250
+    retry-multiplier: 2.0
+  cache:
+    watchlist-ttl-seconds: 300
   jwt:
     secret: ${JWT_SECRET:dev-only-change-me-32-chars-minimum-secret-key}
   rate-limit:

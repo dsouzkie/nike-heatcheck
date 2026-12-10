@@ -62,7 +62,14 @@ Cross-cutting: OpenTelemetry Collector → Prometheus, Grafana, Loki; GitHub Act
   - Watchlist read (`GET /v1/families`): p95 < 200 ms.
   - Single-family scoring (`ml-service /score`): p95 < 150 ms locally (Phase 3).
   - Core API sustained throughput & bottleneck analysis: `TBD (measure in Phase 7 with k6 + JFR)`.
-- **PostgreSQL watchlist query plan (`EXPLAIN ANALYZE`):** `TBD (measure in Phase 4)`.
+- **PostgreSQL watchlist query plan (`EXPLAIN (ANALYZE, BUFFERS)`, measured in Phase 4b on Postgres 16 Testcontainers over 6 backfilled real H&M weeks = `22,503` rows in `weekly_scores_2020`, `6,279` rows in `families`):**
+  - Query: `WHERE ws.week_start = '2020-05-25' AND ws.model_version = 'lgbm-oof-sigmoid-v2' AND ws.calibrated_prob >= 0.15 ORDER BY ws.rank ASC LIMIT 50 OFFSET 0`.
+  - **With covering index `idx_weekly_scores_watchlist (week_start, model_version, rank) INCLUDE (family_id, raw_score, calibrated_prob, is_flagged)`:**
+    - Plan: `Limit -> Nested Loop Left Join -> Nested Loop -> Index Only Scan using weekly_scores_2020_week_start_model_version_rank_family_id__idx` (zero `Sort`, `weekly_scores_2020` `Buffers: shared hit=6`, total `shared hit=157`).
+    - **Execution Time:** `0.276 ms` (Planning Time: `2.117 ms`).
+  - **Without `idx_weekly_scores_watchlist`:**
+    - Plan: `Limit -> Sort (top-N heapsort, 36kB) -> Hash Left Join -> Hash Join -> Seq Scan on weekly_scores_2020` (`Rows Removed by Filter: 19,669`, `weekly_scores_2020` `Buffers: shared hit=256`, total `shared hit=307`).
+    - **Execution Time:** `3.776 ms` (Planning Time: `1.894 ms`) — **13.7× slower** than the covering index scan, and degrades linearly as more weeks accumulate inside the annual partition.
 
 ---
 

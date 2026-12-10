@@ -11,6 +11,7 @@ import com.heatcheck.domain.Simulation;
 import com.heatcheck.domain.WeeklyRiskScore;
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -382,5 +383,104 @@ public class JdbcScoreStoreAdapter implements ScoreStorePort {
                 rs.getString("model_version"),
                 rs.getInt("rank")),
         Date.valueOf(weekStart));
+  }
+
+  @Override
+  public boolean weeklyScoreExists(
+      ProductFamilyId familyId, LocalDate weekStart, String modelVersion) {
+    Integer cnt =
+        jdbc.queryForObject(
+            """
+            SELECT COUNT(*)
+            FROM weekly_scores
+            WHERE family_id = ? AND week_start = ? AND model_version = ?
+            """,
+            Integer.class,
+            familyId.value(),
+            Date.valueOf(weekStart),
+            modelVersion);
+    return cnt != null && cnt > 0;
+  }
+
+  @Override
+  @Transactional
+  public void upsertFlagFromEvent(
+      UUID eventId,
+      ProductFamilyId familyId,
+      LocalDate weekStart,
+      String modelVersion,
+      List<Reason> reasons,
+      Instant processedAt) {
+    // Carry forward any existing non-NEW disposition for the same (family_id, week_start) across
+    // model reruns (ADR-0017), and never reset ACKNOWLEDGED/DISMISSED/RESOLVED back to NEW.
+    List<String> existingStatuses =
+        jdbc.query(
+            """
+            SELECT status FROM flags
+            WHERE family_id = ? AND week_start = ? AND status <> 'NEW'
+            ORDER BY updated_at DESC LIMIT 1
+            """,
+            (rs, i) -> rs.getString("status"),
+            familyId.value(),
+            Date.valueOf(weekStart));
+    String initialStatus =
+        existingStatuses.isEmpty() ? FlagStatus.NEW.name() : existingStatuses.getFirst();
+
+    UUID flagId = UUID.randomUUID();
+    int inserted =
+        jdbc.update(
+            """
+            INSERT INTO flags (
+                id, event_id, family_id, week_start, model_version, status, updated_by, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'flag-consumer', ?)
+            ON CONFLICT (family_id, week_start, model_version) DO NOTHING
+            """,
+            flagId,
+            eventId,
+            familyId.value(),
+            Date.valueOf(weekStart),
+            modelVersion,
+            initialStatus,
+            Timestamp.from(processedAt));
+
+    if (inserted > 0) {
+      jdbc.update(
+          "INSERT INTO audit_log (entity_type, entity_id, action, actor, detail) VALUES (?, ?, ?, ?, ?)",
+          "FLAG",
+          flagId.toString(),
+          "FLAG_RAISED",
+          "flag-consumer",
+          "event_id=" + eventId + ", model_version=" + modelVersion);
+    }
+
+    if (reasons != null && !reasons.isEmpty()) {
+      for (int i = 0; i < reasons.size(); i++) {
+        Reason r = reasons.get(i);
+        jdbc.update(
+            """
+            INSERT INTO reasons (
+                family_id, week_start, model_version, rank_order,
+                feature, feature_value, contribution, unit, direction, text)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT (family_id, week_start, model_version, rank_order) DO UPDATE SET
+              feature = EXCLUDED.feature,
+              feature_value = EXCLUDED.feature_value,
+              contribution = EXCLUDED.contribution,
+              unit = EXCLUDED.unit,
+              direction = EXCLUDED.direction,
+              text = EXCLUDED.text
+            """,
+            familyId.value(),
+            Date.valueOf(weekStart),
+            modelVersion,
+            i + 1,
+            r.feature(),
+            r.value(),
+            r.contribution(),
+            r.unit(),
+            r.direction(),
+            r.text());
+      }
+    }
   }
 }
