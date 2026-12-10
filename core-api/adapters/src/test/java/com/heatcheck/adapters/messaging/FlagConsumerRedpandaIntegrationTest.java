@@ -69,8 +69,8 @@ class FlagConsumerRedpandaIntegrationTest {
     registry.add("spring.kafka.bootstrap-servers", redpanda::getBootstrapServers);
     registry.add("spring.data.redis.host", redis::getHost);
     registry.add("spring.data.redis.port", () -> redis.getMappedPort(6379));
-    registry.add("heatcheck.kafka.retry-max-attempts", () -> "5");
-    registry.add("heatcheck.kafka.retry-initial-interval-ms", () -> "150");
+    registry.add("heatcheck.kafka.retry-max-attempts", () -> "8");
+    registry.add("heatcheck.kafka.retry-initial-interval-ms", () -> "200");
     registry.add("heatcheck.kafka.retry-multiplier", () -> "1.5");
   }
 

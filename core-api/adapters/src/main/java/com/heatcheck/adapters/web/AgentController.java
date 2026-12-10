@@ -1,5 +1,6 @@
 package com.heatcheck.adapters.web;
 
+import com.heatcheck.adapters.llm.RecordReplayLlmClient;
 import com.heatcheck.application.agent.AgentOrchestrator;
 import com.heatcheck.application.port.RateLimiter;
 import com.heatcheck.domain.RateLimitExceededException;
@@ -16,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -41,6 +43,20 @@ public class AgentController {
   public AgentController(AgentOrchestrator orchestrator, RateLimiter rateLimiter) {
     this.orchestrator = orchestrator;
     this.rateLimiter = rateLimiter;
+  }
+
+  /**
+   * Exposes the canonical SHA-256 hash of the live {@code SYSTEM_PROMPT}, tool schemas +
+   * descriptions, configured model, and temperature so {@code agent-evals/run_eval.py} keys resume
+   * checkpoints against the exact live prompt configuration (ADR-0021).
+   */
+  @GetMapping("/config-hash")
+  public Map<String, Object> configHash() {
+    String model = orchestrator.config().model();
+    String hash =
+        RecordReplayLlmClient.computePromptConfigHash(
+            model, 0.0, AgentOrchestrator.SYSTEM_PROMPT, orchestrator.toolDefinitions());
+    return Map.of("model", model, "temperature", 0.0, "promptConfigHash", hash);
   }
 
   @PostMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

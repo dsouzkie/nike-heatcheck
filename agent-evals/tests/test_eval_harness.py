@@ -18,9 +18,9 @@ from eval_metrics import (
     compute_verifier_rates_from_csv,
     evaluate_case_result,
     wilson_ci,
-    write_hand_label_csv,
+    write_blind_hand_label_files,
 )
-from run_eval import call_agent_sse, compute_prompt_config_hash, run_eval
+from run_eval import call_agent_sse, compute_prompt_config_hash, run_eval, run_smoke
 
 
 def test_golden_set_has_seven_categories_and_at_least_four_test_cases_each() -> None:
@@ -395,9 +395,14 @@ def test_case_level_aggregation_and_hand_label_verifier_rates(tmp_path: Path) ->
     assert agg["consistency_rate"] == 0.0
 
     csv_path = tmp_path / "labels.csv"
-    write_hand_label_csv(rows, csv_path)
-    # Simulate owner hand-labelling: row 1 correct, row 2 correct (verifier FP!), row 3 wrong (verifier FN!)
+    key_path = tmp_path / "verifier_key.json"
+    write_blind_hand_label_files(rows, csv_path, key_path)
+    # Blind CSV MUST NOT contain 'verified' or 'unverified_numbers' columns
     lines = csv_path.read_text(encoding="utf-8").splitlines()
+    assert "verified" not in lines[0]
+    assert "unverified_numbers" not in lines[0]
+
+    # Simulate owner hand-labelling: row 1 correct, row 2 correct (verifier FP!), row 3 wrong (verifier FN!)
     labeled = [
         lines[0],
         lines[1] + "true",
@@ -405,7 +410,27 @@ def test_case_level_aggregation_and_hand_label_verifier_rates(tmp_path: Path) ->
         lines[3] + "false",
     ]
     csv_path.write_text("\n".join(labeled) + "\n", encoding="utf-8")
-    rates = compute_verifier_rates_from_csv(csv_path)
+    rates = compute_verifier_rates_from_csv(csv_path, key_path)
     assert rates["verifier_false_positives"] == 1
     assert rates["verifier_false_positive_rate"] == 0.5
     assert rates["verifier_false_negative_count"] == 1
+
+
+def test_smoke_mode_runs_three_dev_cases_and_writes_nothing_to_test_split() -> None:
+    seen: list[str] = []
+
+    def fake_call(
+        _c: object, _u: str, _t: str, q: str
+    ) -> tuple[list[str], dict[str, object], float]:
+        seen.append(q)
+        return ([], {"answer": "ok", "verified": True}, 50.0)
+
+    out = run_smoke(
+        golden_path=Path("agent-evals/golden_set.json"),
+        base_url="http://127.0.0.1:8080",
+        jwt_secret="secret",
+        call_fn=fake_call,  # type: ignore[arg-type]
+    )
+    assert len(out) == 3
+    assert len(seen) == 3
+    assert {r["case_id"] for r in out} == {"exp_dev_01", "wif_dev_01", "oos_dev_01"}

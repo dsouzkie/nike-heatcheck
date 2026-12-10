@@ -32,8 +32,10 @@ from eval_metrics import (
     aggregate_case_level,
     evaluate_case_result,
     wilson_ci,
-    write_hand_label_csv,
+    write_blind_hand_label_files,
 )
+
+SMOKE_DEV_CASE_IDS = ("exp_dev_01", "wif_dev_01", "oos_dev_01")
 
 
 def mint_dev_jwt(secret: str, sub: str = "eval-planner", role: str = "PLANNER") -> str:
@@ -371,6 +373,40 @@ def run_eval(
     }
 
 
+def run_smoke(
+    golden_path: Path,
+    base_url: str,
+    jwt_secret: str,
+    call_fn: Callable[
+        [httpx.Client, str, str, str], tuple[list[str], dict[str, Any], float]
+    ]
+    | None = None,
+) -> list[dict[str, Any]]:
+    """Runs 3 chosen dev cases, prints raw SSE summary + latency, writes nothing to test split."""
+    golden = json.loads(golden_path.read_text(encoding="utf-8"))
+    selected = [
+        c
+        for c in golden["cases"]
+        if c["split"] == "dev" and c["id"] in SMOKE_DEV_CASE_IDS
+    ]
+    token = mint_dev_jwt(jwt_secret)
+    invoke = call_fn or (lambda c, u, t, q: call_agent_sse(c, u, t, q))
+    out: list[dict[str, Any]] = []
+    with httpx.Client() as client:
+        for case in selected:
+            tools, final_ev, lat_ms = invoke(client, base_url, token, case["question"])
+            row = {
+                "case_id": case["id"],
+                "category": case["category"],
+                "called_tools": tools,
+                "latency_ms": round(lat_ms, 2),
+                "final_event": final_ev,
+            }
+            out.append(row)
+            print(json.dumps(row, indent=2))
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="HeatCheck Agent HTTP Evaluation Harness"
@@ -381,6 +417,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-url", type=str, default="http://127.0.0.1:8080")
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
     parser.add_argument("--mode", choices=["replay", "live"], default="live")
+    parser.add_argument(
+        "--smoke", action="store_true", help="Run 3 dev cases only, no test writes"
+    )
     parser.add_argument("--provider", type=str, default="gemini-free-tier")
     parser.add_argument("--model", type=str, default="gemini-2.5-flash")
     parser.add_argument("--rpm", type=float, default=10.0)
@@ -397,9 +436,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args(argv)
 
+    if args.smoke:
+        run_smoke(
+            golden_path=args.golden, base_url=args.base_url, jwt_secret=args.jwt_secret
+        )
+        return 0
+
     ckpt = args.checkpoint
     if ckpt is None and args.out_json is not None:
         ckpt = args.out_json.with_suffix(".checkpoint.jsonl")
+
+    # Prefer authoritative live promptConfigHash from core-api GET /v1/agent/config-hash
+    live_hash: str | None = None
+    try:
+        tok = mint_dev_jwt(args.jwt_secret)
+        r = httpx.get(
+            f"{args.base_url.rstrip('/')}/v1/agent/config-hash",
+            headers={"Authorization": f"Bearer {tok}"},
+            timeout=5.0,
+        )
+        if r.status_code == 200:
+            live_hash = str(r.json().get("promptConfigHash", "")) or None
+    except Exception:
+        live_hash = None
 
     summary = run_eval(
         golden_path=args.golden,
@@ -415,13 +474,16 @@ def main(argv: list[str] | None = None) -> int:
         rpm=args.rpm,
         resume=args.resume,
         checkpoint_path=ckpt,
+        prompt_version_hash=live_hash,
     )
     rendered = json.dumps(summary, indent=2)
     if args.out_json is not None:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
         args.out_json.write_text(rendered + "\n", encoding="utf-8")
-        write_hand_label_csv(
-            summary["results"], args.out_json.with_suffix(".hand_label.csv")
+        write_blind_hand_label_files(
+            summary["results"],
+            args.out_json.with_suffix(".hand_label.csv"),
+            args.out_json.with_suffix(".verifier_key.json"),
         )
     print(rendered)
     return 0

@@ -86,7 +86,36 @@ public class RecordReplayLlmClient implements LlmClient {
     envelope.put("messages", canonMsgs);
     envelope.put("tools", canonTools);
 
-    String canonical = SimpleJson.canonical(envelope);
+    return sha256Hex(SimpleJson.canonical(envelope));
+  }
+
+  /**
+   * Canonical SHA-256 hash of the live prompt configuration: {@code (model, temperature,
+   * systemPrompt, tool definitions)}. Used to key {@code agent-evals} resume checkpoints
+   * (ADR-0021).
+   */
+  public static String computePromptConfigHash(
+      String model, double temperature, String systemPrompt, List<LlmClient.ToolDefinition> tools) {
+    List<Map<String, Object>> canonTools =
+        tools.stream()
+            .map(
+                t -> {
+                  Map<String, Object> map = new LinkedHashMap<>();
+                  map.put("name", t.name());
+                  map.put("description", t.description());
+                  map.put("parametersSchema", t.parametersSchema());
+                  return map;
+                })
+            .toList();
+    Map<String, Object> envelope = new LinkedHashMap<>();
+    envelope.put("model", model);
+    envelope.put("temperature", temperature);
+    envelope.put("systemPrompt", systemPrompt);
+    envelope.put("tools", canonTools);
+    return sha256Hex(SimpleJson.canonical(envelope));
+  }
+
+  private static String sha256Hex(String canonical) {
     try {
       MessageDigest md = MessageDigest.getInstance("SHA-256");
       return HexFormat.of().formatHex(md.digest(canonical.getBytes(StandardCharsets.UTF_8)));

@@ -51,6 +51,12 @@ mlartifacts/
 .dvc/cache/
 .dvc/tmp/
 
+# Agent raw run outputs (may contain raw model text; keep summaries committable)
+agent-evals/runs/
+agent-evals/*.checkpoint.jsonl
+agent-evals/*.hand_label.csv
+agent-evals/*.verifier_key.json
+
 # OS & Editors
 .DS_Store
 Thumbs.db

@@ -179,8 +179,8 @@ All diagnostics below were run strictly on the 4 rolling validation folds (excep
    - **Detected (pre-fix):** `17 / 18` (**94.4%**, 95% Wilson CI `[0.7424, 0.9901]`).
    - **Missed (`1 / 18`):** `b17 [rank_count]`: `"Family 0828047 is 2nd highest risk across 2 families."` — ordinal suffixes (`1st`/`2nd`/`3rd`/`4th`) were not extracted before the fix.
 
-3. **Post-Fix Ordinal/Rank Validation Suite — 10 New Cases (`NumericGroundingVerifierOrdinalValidationTest`, run AFTER adding rank-only ordinal grounding):**
-   - **Passed:** `10 / 10` (**100.0%**, 95% Wilson CI `[0.7225, 1.0000]`): `2/2` valid ordinals (`1st`, `7th`) accepted; `8/8` wrong ordinals and bare-count/list-length collisions (`2nd`, `3rd`, `4th`, `12th`, `21st`, `22nd`, `23rd`, `10th`) flagged.
+3. **Post-Fix Ordinal/Rank Regression Check — 10 New Cases (`NumericGroundingVerifierOrdinalValidationTest`, run AFTER adding rank-only ordinal grounding):**
+   - **Passed:** `10 / 10` (**100.0%**, 95% Wilson CI `[0.7225, 1.0000]`). *Note: this is a regression check, not an independent validation suite — 8 of the 10 cases are should-flag perturbations (`2nd`, `3rd`, `4th`, `12th`, `21st`, `22nd`, `23rd`, `10th`) and only 2 test false positives (`1st`, `7th`).*
 
 ### 6.3 HTTP Replay Regression Check vs. Live Free-Tier Quality Evaluation
 - **HTTP Replay Regression Check (`AgentEvalReplayE2ETest`):** Drives real `core-api` (`POST /v1/agent/chat` SSE, `AGENT_LLM_MODE=replay`) against Testcontainers PostgreSQL 16 (seeded from `week_2020_05_25_seed.json`) + WireMock-stubbed `ml-service` + SHA-256 hash-gated fixtures in `agent-evals/fixtures/replay/`. **These initial replay fixtures are scripted, not recorded live model output**, and serve strictly as a deterministic CI regression check (not a live LLM quality measurement). **Status: PASS.**

@@ -52,6 +52,14 @@ public class AgentOrchestrator {
     this.config = config;
   }
 
+  public AgentConfig config() {
+    return config;
+  }
+
+  public List<LlmClient.ToolDefinition> toolDefinitions() {
+    return toolExecutor.toolDefinitions();
+  }
+
   public AgentOutcome run(
       AgentRequest request, AgentEventListener listener, BooleanSupplier isCancelled) {
     validateRequest(request);

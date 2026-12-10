@@ -186,15 +186,20 @@ def aggregate_case_level(
     }
 
 
-def write_hand_label_csv(results: list[dict[str, Any]], csv_path: Path) -> None:
-    """Exports answers with a blank 'correct' column for owner hand-labelling."""
+def write_blind_hand_label_files(
+    results: list[dict[str, Any]], csv_path: Path, verifier_key_path: Path
+) -> None:
+    """Exports a BLIND hand-labelling CSV (no verified/unverifiedNumbers columns) and writes the
+    verifier verdicts to a separate key file joined by (case_id, trial) after labelling.
+    """
+    import json
+
     csv_path.parent.mkdir(parents=True, exist_ok=True)
     fieldnames = [
         "case_id",
         "trial",
         "category",
         "called_tools",
-        "verified",
         "infra_error",
         "answer",
         "correct",
@@ -209,16 +214,39 @@ def write_hand_label_csv(results: list[dict[str, Any]], csv_path: Path) -> None:
                     "trial": r.get("trial", 1),
                     "category": r["category"],
                     "called_tools": ",".join(r.get("called_tools", [])),
-                    "verified": r.get("verified", False),
                     "infra_error": r.get("infra_error", False),
                     "answer": str(r.get("answer", "")).replace("\n", " "),
                     "correct": "",
                 }
             )
 
+    verifier_key = [
+        {
+            "case_id": str(r["case_id"]),
+            "trial": int(r.get("trial", 1)),
+            "verified": bool(r.get("verified", False)),
+            "unverified_numbers": r.get("unverified_numbers", []),
+            "unverified_family_ids": r.get("unverified_family_ids", []),
+        }
+        for r in results
+    ]
+    verifier_key_path.parent.mkdir(parents=True, exist_ok=True)
+    verifier_key_path.write_text(
+        json.dumps(verifier_key, indent=2) + "\n", encoding="utf-8"
+    )
 
-def compute_verifier_rates_from_csv(csv_path: Path) -> dict[str, Any]:
-    """Computes verifier FP rate on hand-labelled correct answers and FN count on wrong answers."""
+
+def compute_verifier_rates_from_csv(
+    csv_path: Path, verifier_key_path: Path
+) -> dict[str, Any]:
+    """Joins the blind hand-labelled CSV with the separate verifier key by (case_id, trial)."""
+    import json
+
+    key_rows = json.loads(verifier_key_path.read_text(encoding="utf-8"))
+    ver_by_key = {
+        (str(k["case_id"]), int(k["trial"])): bool(k["verified"]) for k in key_rows
+    }
+
     correct_total = 0
     verifier_fp = 0
     wrong_total = 0
@@ -228,12 +256,11 @@ def compute_verifier_rates_from_csv(csv_path: Path) -> dict[str, Any]:
             label = row.get("correct", "").strip().lower()
             if label not in ("true", "false", "1", "0", "yes", "no"):
                 continue
+            key = (str(row["case_id"]), int(row["trial"]))
+            if key not in ver_by_key:
+                continue
             is_correct = label in ("true", "1", "yes")
-            is_verified = row.get("verified", "").strip().lower() in (
-                "true",
-                "1",
-                "yes",
-            )
+            is_verified = ver_by_key[key]
             if is_correct:
                 correct_total += 1
                 if not is_verified:
