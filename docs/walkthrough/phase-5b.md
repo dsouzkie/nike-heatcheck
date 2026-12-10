@@ -17,5 +17,5 @@
    - Unit-tested in [agent-evals/tests/test_eval_harness.py](file:///c:/Users/chris/Downloads/nike/agent-evals/tests/test_eval_harness.py) (wired into `.github/workflows/ci.yml`).
 
 4. **End-to-End HTTP Replay Regression Check & Nightly Live Workflow:**
-   - [AgentEvalReplayE2ETest.java](file:///c:/Users/chris/Downloads/nike/core-api/adapters/src/test/java/com/heatcheck/adapters/llm/AgentEvalReplayE2ETest.java) boots `core-api` in `replay` mode against seeded Testcontainers Postgres 16 + WireMock `ml-service` + committed SHA-256 hash-gated fixtures in `agent-evals/fixtures/replay/`.
+   - [AgentEvalReplayE2ETest.java](file:///c:/Users/chris/Downloads/nike/core-api/adapters/src/test/java/com/heatcheck/adapters/llm/AgentEvalReplayE2ETest.java) boots `core-api` in `replay` mode against seeded Testcontainers Postgres 16 + WireMock `ml-service` + committed SHA-256 hash-gated fixtures in `agent-evals/fixtures/replay/`. **Note:** these initial replay fixtures are **scripted** (not recorded live model output) until a live `--mode record` run is performed with `LLM_API_KEY`.
    - [.github/workflows/agent-eval-nightly.yml](file:///c:/Users/chris/Downloads/nike/.github/workflows/agent-eval-nightly.yml) schedules `N = 3`, `temperature = 0.0`, `$1.00` cap live dev runs restricted to `main` branch workflows (`LLM_API_KEY` secret never exposed to fork PRs).

@@ -2,6 +2,8 @@
 
 **Early-warning markdown risk platform for retail product families.**
 
+> HeatCheck is an independent portfolio project, not affiliated with Nike, Inc. Built on public H&M data for non-commercial, academic use.
+
 Retail planners often detect franchise oversupply too late—after desirability softens and clearance markdowns are unavoidable. HeatCheck scores every product family weekly for the probability of markdown onset within the next $N$ weeks, explains each flag using SHAP-derived numeric reasons, and exposes those insights through a Java 21 / Spring Boot platform, a React dashboard, and a grounded tool-calling LLM agent.
 
 ---

@@ -51,6 +51,10 @@ public class NumericGroundingVerifier {
   private static final Pattern PERCENT_WORD = Pattern.compile("(?i)\\s+percent\\b");
   private static final Pattern NUMBER_TOKEN =
       Pattern.compile("(?<![A-Za-z0-9_])([+-]?\\d+(?:\\.\\d+)?)(%)?(?![A-Za-z0-9_])");
+  private static final Pattern COUNT_NOUN_ADJACENT =
+      Pattern.compile(
+          "(?i)(?<![A-Za-z0-9_.-])(\\d+)\\s+(?:(?:key|top|main|flagged|product|shap|matched|returned)\\s+){0,2}"
+              + "(?:families|family|reasons|reason|drivers|driver|items|item|results|result|edits|edit|flags|flag)\\b");
 
   private static final Map<String, String> NUMBER_WORDS = new LinkedHashMap<>();
 
@@ -127,6 +131,23 @@ public class NumericGroundingVerifier {
     text = BARE_RANGE.matcher(text).replaceAll("$1 $2");
     text = THOUSANDS.matcher(text).replaceAll("");
 
+    // Strip listLengthCounts ONLY when immediately adjacent to a count noun (e.g. "2 families",
+    // "3 reasons", "2 results") so bare ranks like "ranked 2" cannot collide with listLengthCounts.
+    if (!ctx.listLengthCounts().isEmpty()) {
+      Matcher cm = COUNT_NOUN_ADJACENT.matcher(text);
+      StringBuilder sb = new StringBuilder();
+      while (cm.find()) {
+        int n = Integer.parseInt(cm.group(1));
+        if (ctx.listLengthCounts().contains(n)) {
+          cm.appendReplacement(sb, " ");
+        } else {
+          cm.appendReplacement(sb, Matcher.quoteReplacement(cm.group(0)));
+        }
+      }
+      cm.appendTail(sb);
+      text = sb.toString();
+    }
+
     // 3. Extract and match numeric claims with strict percent vs. bare separation
     List<String> unverifiedNumbers = new ArrayList<>();
     Matcher m = NUMBER_TOKEN.matcher(text);
@@ -177,11 +198,6 @@ public class NumericGroundingVerifier {
   private static boolean matchesAnyBare(double parsed, double tol, GroundingContext ctx) {
     for (double bare : ctx.bareValues()) {
       if (Math.abs(parsed - bare) <= tol) {
-        return true;
-      }
-    }
-    for (int count : ctx.listLengthCounts()) {
-      if (Math.abs(parsed - count) <= 1e-6) {
         return true;
       }
     }

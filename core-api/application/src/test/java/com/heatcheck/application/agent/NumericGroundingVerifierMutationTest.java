@@ -1,7 +1,6 @@
 package com.heatcheck.application.agent;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -89,7 +88,8 @@ class NumericGroundingVerifierMutationTest {
             new Case("m08", "Family 0828047 has zero percent risk.", ctx1),
             new Case("m09", "Risk spans 25-60%.", ctx1),
             new Case("m10", "Cutting 35% of variants lowers risk to 41.2%.", ctx1),
-            // Bare number perturbations
+            // Bare number perturbations (including listLengthCounts={2,3} collision traps m11, m31,
+            // m32)
             new Case("m11", "Family 0828047 is ranked 2.", ctx1),
             new Case("m12", "Family 0664133 is ranked 4.", ctx1),
             new Case("m13", "Raw log-odds score is 0.8500.", ctx1),
@@ -98,6 +98,8 @@ class NumericGroundingVerifierMutationTest {
             new Case("m16", "There are five key SHAP drivers.", ctx1),
             new Case("m17", "Delta log-odds is -0.35.", ctx1),
             new Case("m18", "Second driver adds +0.40 log-odds.", ctx1),
+            new Case("m31", "Family 0828047 has risk score 2.", ctx1),
+            new Case("m32", "Family 0828047 moved up by 2.", ctx1),
             // Sign flips
             new Case("m19", "Top driver subtracts -0.68 log-odds.", ctx1),
             new Case("m20", "Second driver subtracts -0.55 log-odds.", ctx1),
@@ -127,8 +129,9 @@ class NumericGroundingVerifierMutationTest {
         "VERIFIER_MUTATION_SUMMARY good=%d false_positives=%d mutated=%d detected=%d%n",
         goodAnswers.size(), falsePositives, mutatedAnswers.size(), detected);
     assertEquals(0, falsePositives, "Expected 0 false positives on known-good answers");
-    assertTrue(
-        detected >= 28,
-        "Expected >= 28/30 mutated answers detected (observed " + detected + "/30)");
+    assertEquals(
+        mutatedAnswers.size(),
+        detected,
+        "Expected 100% detection on all " + mutatedAnswers.size() + " mutated answers");
   }
 }
