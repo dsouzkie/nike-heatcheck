@@ -65,6 +65,17 @@ See [docs/design-doc.md](docs/design-doc.md) and [docs/adr/](docs/adr/) for deta
    ./scripts/task.ps1 up
    ```
 
+### Docker Compose Profiles (Default vs. Demo)
+
+- **Default (`docker compose up`):** Starts `postgres`, `redis`, `redpanda`, `ml-service`, `core-api`, and `web` (`http://localhost:3000`). **The Spring `dev` profile is NOT enabled by default** — `POST /v1/dev/token` returns HTTP `404` under default and `prod` profiles.
+- **Documented `demo` profile (local walkthrough & Playwright E2E, no 3.5 GB dataset download required):**
+  ```bash
+  docker compose --profile demo up -d --build postgres redis redpanda demo-ml-stub core-api-demo web-demo
+  python scripts/seed_demo.py
+  # Open http://localhost:3000 and sign in with the dev token (in-memory session only)
+  ```
+  The `demo` profile explicitly sets `SPRING_PROFILES_ACTIVE=dev` on `core-api-demo` (port `8081`) and runs a fixture-backed `demo-ml-stub` enforcing the committed `[p1, p99]` bounds from `metrics/whatif_bounds.json`.
+
 ---
 
 ## Limitations (Stated Up Front)

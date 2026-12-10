@@ -379,11 +379,62 @@ describe("Phase 6a Frontend Integration Tests (MSW + RTL)", () => {
       }),
     );
 
-    // Trigger a fresh query key via the minRisk filter to hit the 429 handler
+    // Trigger a fresh query key via the minRisk filter and assert query param + 429 no-retry
+    let seenMinRisk: string | null = null;
+    server.use(
+      http.get("/v1/families", ({ request }) => {
+        calls++;
+        seenMinRisk = new URL(request.url).searchParams.get("minRisk");
+        return HttpResponse.json(
+          {
+            title: "Rate Limit Exceeded",
+            status: 429,
+            detail: "Too many requests",
+          },
+          { status: 429, headers: { "Retry-After": "18" } },
+        );
+      }),
+    );
+
     const minRiskSlider = screen.getByLabelText(/Min 4-week risk/i);
     fireEvent.change(minRiskSlider, { target: { value: "25" } });
     await screen.findByText(/Rate Limit Exceeded \(429\)/i);
+    expect(seenMinRisk).toBe("0.25");
     expect(screen.getByText(/wait 18 seconds/i)).toBeInTheDocument();
+    expect(calls).toBe(1);
+  });
+
+  it("clears in-memory session and redirects to /login on live 401 response", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/v1/families", () => {
+        calls++;
+        return HttpResponse.json(
+          { title: "Unauthorized", status: 401, detail: "JWT expired" },
+          { status: 401 },
+        );
+      }),
+    );
+
+    renderApp("/");
+    await screen.findByRole("heading", { name: /SIGN IN/i });
+    expect(calls).toBe(1);
+  });
+
+  it("shows Access Denied (403) without retrying on forbidden response", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/v1/families", () => {
+        calls++;
+        return HttpResponse.json(
+          { title: "Forbidden", status: 403, detail: "Insufficient role" },
+          { status: 403 },
+        );
+      }),
+    );
+
+    renderApp("/");
+    await screen.findByText(/Access Denied \(403\)/i);
     expect(calls).toBe(1);
   });
 
@@ -428,7 +479,7 @@ describe("Phase 6a Frontend Integration Tests (MSW + RTL)", () => {
       }),
     );
 
-    const slider = screen.getByLabelText(/Active Variants/i);
+    const slider = screen.getByLabelText("Active Variants (4w)");
     fireEvent.change(slider, { target: { value: "10" } });
 
     await screen.findByText(

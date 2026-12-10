@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "source": "docs/evaluation-report.md (Phase 2 v1 + Phase 2.5 v2 post-hoc)",
+  "source": "Transcribed from docs/evaluation-report.md (Phase 2 v1 + Phase 2.5 v2 post-hoc runs) and verified in CI against metrics/baseline.json and docs/evaluation-report.md by pipelines/tests/test_metrics_consistency.py",
   "served_model_note": "The served model (lgbm-oof-sigmoid-v2, train_end 2020-04-20) is trained on more data than the rolling validation fold models below (which end 2019-09-16 through 2020-03-02). Weeks <= 2020-04-20 are in-sample for the served model.",
   "holdout_spent_note": "The untouched Phase 2 v1 holdout (2020-06-01 to 2020-08-17) is SPENT. Its loss against calendar baselines is preserved verbatim below and never overwritten. All Phase 2.5 improvements are post-hoc validation results.",
   "validation_base_rate": 0.1001,
@@ -85,9 +85,9 @@
       "precision_at_50": 0.2881,
       "brier": 0.0817,
       "ece": 0.0174,
-      "detection_rate": 0.055,
+      "detection_rate": 0.0546,
       "median_lead_weeks": 3.0,
-      "flagged_ge_2w": 0.040,
+      "flagged_ge_2w": 0.0397,
       "false_alarms_per_week": 35.6
     },
     {

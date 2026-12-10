@@ -249,18 +249,40 @@ export function WhatIfPanel({
                   </span>
                 </span>
               </div>
-              <input
-                id={`whatif-${f.key}`}
-                type="range"
-                min={min}
-                max={max}
-                step={f.step}
-                value={val}
-                onChange={(e) =>
-                  handleSliderChange(f.key, Number(e.target.value))
-                }
-                style={{ width: "100%", accentColor: "#111111" }}
-              />
+              <div
+                style={{ display: "flex", gap: "12px", alignItems: "center" }}
+              >
+                <input
+                  id={`whatif-${f.key}`}
+                  type="range"
+                  min={min}
+                  max={max}
+                  step={f.step}
+                  value={Math.min(max, Math.max(min, val))}
+                  onChange={(e) =>
+                    handleSliderChange(f.key, Number(e.target.value))
+                  }
+                  style={{ flex: 1, accentColor: "#111111" }}
+                />
+                <input
+                  aria-label={`${f.label} exact value`}
+                  type="number"
+                  step={f.step}
+                  value={Number.isFinite(val) ? val : ""}
+                  onChange={(e) => {
+                    const parsed = Number(e.target.value);
+                    if (Number.isFinite(parsed)) {
+                      handleSliderChange(f.key, parsed);
+                    }
+                  }}
+                  className="hc-input mono"
+                  style={{
+                    width: "88px",
+                    padding: "4px 8px",
+                    fontSize: "13px",
+                  }}
+                />
+              </div>
             </div>
           );
         })}
