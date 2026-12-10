@@ -69,9 +69,6 @@ public class AgentOrchestrator {
     for (String fid : NumericGroundingVerifier.extractFamilyIds(cleanQuestion)) {
       grounding.addFamilyId(fid);
     }
-    for (double pct : NumericGroundingVerifier.extractUserPercents(cleanQuestion)) {
-      grounding.addUserPercent(pct);
-    }
     String activeModelVersion = store.findActiveModelVersion().orElse("unknown");
     grounding.addIgnoredToken(activeModelVersion);
 

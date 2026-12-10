@@ -339,6 +339,12 @@ public class AgentToolExecutor {
         }
         commands.add(new MlServicePort.FeatureEditCommand(feature, mode, value));
         grounding.addBare(value);
+        if ("multiply".equalsIgnoreCase(mode)) {
+          // Ground only percentages derived from an executed run_whatif edit (e.g. 0.8 -> 20% cut /
+          // 80%)
+          grounding.addUserPercent(Math.abs(1.0 - value) * 100.0);
+          grounding.addUserPercent(value * 100.0);
+        }
       }
     }
 

@@ -90,5 +90,21 @@ class NumericGroundingVerifierTest {
     assertFalse(wrapped.contains("\u0000"));
     assertEquals(1, wrapped.split("<tool_data", -1).length - 1);
     assertEquals(1, wrapped.split("</tool_data>", -1).length - 1);
+    assertEquals("", PromptSanitizer.sanitizeText(null));
+  }
+
+  @Test
+  void handlesBlankInputIgnoredTokensAndStaticHelpers() {
+    NumericGroundingVerifier.GroundingContext ctx =
+        NumericGroundingVerifier.GroundingContext.builder()
+            .addIgnoredToken("custom-model-99")
+            .addIgnoredToken("")
+            .addFamilyId(null)
+            .build();
+    assertTrue(verifier.verify(null, ctx).verified());
+    assertTrue(verifier.verify("   ", ctx).verified());
+    assertTrue(verifier.verify("Using custom-model-99 with no claims.", ctx).verified());
+    assertTrue(NumericGroundingVerifier.extractFamilyIds(null).isEmpty());
+    assertTrue(NumericGroundingVerifier.extractUserPercents(null).isEmpty());
   }
 }

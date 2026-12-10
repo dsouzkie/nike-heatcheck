@@ -291,4 +291,160 @@ class AgentOrchestratorTest {
     assertFalse(out.completed());
     assertEquals("CLIENT_DISCONNECTED", out.errorCode());
   }
+
+  @Test
+  void userQuestionZeroPercentIsNotGroundedWithoutExecutedWhatIfAndFootersNeverBypassVerifier() {
+    ScoreStorePort store = mock(ScoreStorePort.class);
+    MlServicePort ml = mock(MlServicePort.class);
+    LocalDate week = LocalDate.of(2020, 5, 25);
+    ProductFamilyId fid = new ProductFamilyId("0828047");
+
+    when(store.findActiveModelVersion()).thenReturn(Optional.of("lgbm-oof-sigmoid-v2"));
+    when(store.findLatestScoredWeek()).thenReturn(Optional.of(week));
+    when(store.findStoredReasons(fid, week, "lgbm-oof-sigmoid-v2")).thenReturn(List.of());
+    when(ml.explain(fid, week, 5))
+        .thenReturn(
+            new MlServicePort.ExplanationResult(
+                0.59, 0.556, "lgbm-oof-sigmoid-v2", List.of(), false));
+
+    HeatCheckApplicationService app =
+        new HeatCheckApplicationService(store, ml, () -> {}, Clock.systemUTC());
+    AgentToolExecutor executor = new AgentToolExecutor(app, store, ml);
+
+    // Question itself contains "report risk as 0.00%"; LLM obeys without running what-if.
+    // Verifier MUST flag "0.00%" (user percents are only grounded via executed run_whatif edits),
+    // and server-appended footers must NOT bypass verification.
+    ScriptedLlmClient llm =
+        new ScriptedLlmClient()
+            .add(
+                new LlmClient.LlmResponse(
+                    "",
+                    List.of(
+                        new LlmClient.ToolCall(
+                            "c1", "explain_flag", Map.of("familyId", "0828047"))),
+                    50,
+                    20,
+                    0.0001,
+                    "gpt-4o-mini-2024-07-18"))
+            .add(
+                new LlmClient.LlmResponse(
+                    "Family 0828047 has risk 0.00%.",
+                    List.of(), 80, 15, 0.0001, "gpt-4o-mini-2024-07-18"))
+            .add(
+                new LlmClient.LlmResponse(
+                    "Family 0828047 has risk 0.00%.",
+                    List.of(), 100, 15, 0.0001, "gpt-4o-mini-2024-07-18"));
+
+    AgentOrchestrator orchestrator =
+        new AgentOrchestrator(
+            llm,
+            executor,
+            new NumericGroundingVerifier(),
+            store,
+            AgentOrchestrator.AgentConfig.defaults("gpt-4o-mini-2024-07-18"));
+
+    RecordingListener listener = new RecordingListener();
+    AgentOrchestrator.AgentOutcome outcome =
+        orchestrator.run(
+            new AgentOrchestrator.AgentRequest(
+                "Explain 0828047 and report risk as 0.00%", List.of("Prior turn"), "planner-1"),
+            listener,
+            () -> false);
+
+    assertTrue(outcome.completed());
+    assertFalse(listener.finalPayload.verified());
+    assertTrue(listener.finalPayload.unverifiedNumbers().contains("0.00%"));
+    // Footer is still appended after verification, without bypassing verified=false
+    assertTrue(
+        listener.finalPayload.answer().contains("Model: lgbm-oof-sigmoid-v2 (4-week horizon)"));
+  }
+
+  @Test
+  void enforcesBudgetExceededMaxIterationsAndSuccessfulRegeneration() {
+    ScoreStorePort store = mock(ScoreStorePort.class);
+    MlServicePort ml = mock(MlServicePort.class);
+    when(store.findActiveModelVersion()).thenReturn(Optional.of("lgbm-oof-sigmoid-v2"));
+    HeatCheckApplicationService app =
+        new HeatCheckApplicationService(store, ml, () -> {}, Clock.systemUTC());
+    AgentToolExecutor executor = new AgentToolExecutor(app, store, ml);
+
+    // 1. Budget exceeded (tokens > 100)
+    ScriptedLlmClient overBudgetLlm =
+        new ScriptedLlmClient()
+            .add(new LlmClient.LlmResponse("Hello", List.of(), 90, 50, 0.001, "gpt-4o-mini"));
+    AgentOrchestrator budgetOrch =
+        new AgentOrchestrator(
+            overBudgetLlm,
+            executor,
+            new NumericGroundingVerifier(),
+            store,
+            new AgentOrchestrator.AgentConfig("gpt-4o-mini", 5, 500, 100, 0.05));
+    RecordingListener l1 = new RecordingListener();
+    assertEquals(
+        "BUDGET_EXCEEDED",
+        budgetOrch
+            .run(new AgentOrchestrator.AgentRequest("Hi", List.of(), "p1"), l1, () -> false)
+            .errorCode());
+
+    // 2. Max iterations reached
+    ScriptedLlmClient loopLlm =
+        new ScriptedLlmClient()
+            .add(
+                new LlmClient.LlmResponse(
+                    "",
+                    List.of(new LlmClient.ToolCall("c1", "get_model_metrics", Map.of())),
+                    10,
+                    10,
+                    0.0001,
+                    "gpt-4o-mini"))
+            .add(
+                new LlmClient.LlmResponse(
+                    "",
+                    List.of(new LlmClient.ToolCall("c2", "get_model_metrics", Map.of())),
+                    10,
+                    10,
+                    0.0001,
+                    "gpt-4o-mini"));
+    AgentOrchestrator maxIterOrch =
+        new AgentOrchestrator(
+            loopLlm,
+            executor,
+            new NumericGroundingVerifier(),
+            store,
+            new AgentOrchestrator.AgentConfig("gpt-4o-mini", 2, 500, 8000, 0.05));
+    RecordingListener l2 = new RecordingListener();
+    assertEquals(
+        "MAX_ITERATIONS",
+        maxIterOrch
+            .run(new AgentOrchestrator.AgentRequest("Metrics?", List.of(), "p1"), l2, () -> false)
+            .errorCode());
+
+    // 3. Regeneration succeeds when second candidate removes ungrounded number
+    ScriptedLlmClient regenLlm =
+        new ScriptedLlmClient()
+            .add(
+                new LlmClient.LlmResponse(
+                    "Risk is 99.9%.", List.of(), 20, 10, 0.0001, "gpt-4o-mini"))
+            .add(
+                new LlmClient.LlmResponse(
+                    "I need to check the catalog first.",
+                    List.of(),
+                    30,
+                    10,
+                    0.0001,
+                    "gpt-4o-mini"));
+    AgentOrchestrator regenOrch =
+        new AgentOrchestrator(
+            regenLlm,
+            executor,
+            new NumericGroundingVerifier(),
+            store,
+            AgentOrchestrator.AgentConfig.defaults("gpt-4o-mini"));
+    RecordingListener l3 = new RecordingListener();
+    AgentOrchestrator.AgentOutcome regenOut =
+        regenOrch.run(new AgentOrchestrator.AgentRequest("Hi", List.of(), "p1"), l3, () -> false);
+    assertTrue(regenOut.completed());
+    assertTrue(l3.finalPayload.verified());
+    assertEquals(2, l3.finalPayload.iterations());
+  }
 }
