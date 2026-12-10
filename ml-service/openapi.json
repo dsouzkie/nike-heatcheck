@@ -1,0 +1,674 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "HeatCheck ML Service",
+    "description": "Stateless inference service for weekly markdown-onset risk scoring, SHAP log-odds explanations, and p1/p99-bounded counterfactual sensitivity.",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/score": {
+      "post": {
+        "summary": "Score",
+        "operationId": "score_score_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScoreResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/explain": {
+      "post": {
+        "summary": "Explain",
+        "operationId": "explain_explain_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplainResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/whatif": {
+      "post": {
+        "summary": "Whatif",
+        "operationId": "whatif_whatif_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AppliedEditResponse": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "original_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Value"
+          },
+          "new_value": {
+            "type": "number",
+            "title": "New Value"
+          },
+          "bounds_p1_p99": {
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array",
+            "maxItems": 2,
+            "minItems": 2,
+            "title": "Bounds P1 P99"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "original_value",
+          "new_value",
+          "bounds_p1_p99"
+        ],
+        "title": "AppliedEditResponse"
+      },
+      "ExplainRequest": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Family Id"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week",
+            "description": "ISO week start YYYY-MM-DD"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features"
+          },
+          "top_k": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Top K",
+            "default": 5
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id"
+        ],
+        "title": "ExplainRequest"
+      },
+      "ExplainResponse": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "title": "Family Id"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "raw_score": {
+            "type": "number",
+            "title": "Raw Score"
+          },
+          "calibrated_prob": {
+            "type": "number",
+            "title": "Calibrated Prob"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonResponse"
+            },
+            "type": "array",
+            "title": "Reasons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id",
+          "week",
+          "model_version",
+          "raw_score",
+          "calibrated_prob",
+          "reasons"
+        ],
+        "title": "ExplainResponse"
+      },
+      "FeatureEdit": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Feature"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "multiply",
+              "set"
+            ],
+            "title": "Mode"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "mode",
+          "value"
+        ],
+        "title": "FeatureEdit"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "artifact_format": {
+            "type": "string",
+            "title": "Artifact Format"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "model_version",
+          "artifact_format"
+        ],
+        "title": "HealthResponse"
+      },
+      "ReasonResponse": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "contribution": {
+            "type": "number",
+            "title": "Contribution"
+          },
+          "unit": {
+            "type": "string",
+            "const": "log-odds",
+            "title": "Unit",
+            "default": "log-odds"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increases_risk",
+              "decreases_risk"
+            ],
+            "title": "Direction"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "contribution",
+          "direction",
+          "text"
+        ],
+        "title": "ReasonResponse"
+      },
+      "ScoreItemRequest": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Family Id"
+          },
+          "features": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object",
+            "title": "Features"
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id",
+          "features"
+        ],
+        "title": "ScoreItemRequest"
+      },
+      "ScoreItemResponse": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "title": "Family Id"
+          },
+          "raw_score": {
+            "type": "number",
+            "title": "Raw Score"
+          },
+          "calibrated_prob": {
+            "type": "number",
+            "title": "Calibrated Prob"
+          },
+          "rank_in_request": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Rank In Request"
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id",
+          "raw_score",
+          "calibrated_prob",
+          "rank_in_request"
+        ],
+        "title": "ScoreItemResponse"
+      },
+      "ScoreRequest": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreItemRequest"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "ScoreRequest"
+      },
+      "ScoreResponse": {
+        "properties": {
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/ScoreItemResponse"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_version",
+          "results"
+        ],
+        "title": "ScoreResponse"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "WhatIfRequest": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Family Id"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week",
+            "description": "ISO week start YYYY-MM-DD"
+          },
+          "features": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Features"
+          },
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/FeatureEdit"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Edits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id",
+          "edits"
+        ],
+        "title": "WhatIfRequest"
+      },
+      "WhatIfResponse": {
+        "properties": {
+          "family_id": {
+            "type": "string",
+            "title": "Family Id"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Week"
+          },
+          "model_version": {
+            "type": "string",
+            "title": "Model Version"
+          },
+          "baseline_raw_score": {
+            "type": "number",
+            "title": "Baseline Raw Score"
+          },
+          "baseline_calibrated_prob": {
+            "type": "number",
+            "title": "Baseline Calibrated Prob"
+          },
+          "counterfactual_raw_score": {
+            "type": "number",
+            "title": "Counterfactual Raw Score"
+          },
+          "counterfactual_calibrated_prob": {
+            "type": "number",
+            "title": "Counterfactual Calibrated Prob"
+          },
+          "delta_raw_score": {
+            "type": "number",
+            "title": "Delta Raw Score"
+          },
+          "delta_calibrated_prob": {
+            "type": "number",
+            "title": "Delta Calibrated Prob"
+          },
+          "applied_edits": {
+            "items": {
+              "$ref": "#/components/schemas/AppliedEditResponse"
+            },
+            "type": "array",
+            "title": "Applied Edits"
+          },
+          "disclaimer": {
+            "type": "string",
+            "const": "Model sensitivity analysis, not causal effect.",
+            "title": "Disclaimer",
+            "default": "Model sensitivity analysis, not causal effect."
+          }
+        },
+        "type": "object",
+        "required": [
+          "family_id",
+          "week",
+          "model_version",
+          "baseline_raw_score",
+          "baseline_calibrated_prob",
+          "counterfactual_raw_score",
+          "counterfactual_calibrated_prob",
+          "delta_raw_score",
+          "delta_calibrated_prob",
+          "applied_edits"
+        ],
+        "title": "WhatIfResponse"
+      }
+    }
+  }
+}
