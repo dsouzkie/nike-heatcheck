@@ -42,13 +42,20 @@ This walkthrough explains the stateless FastAPI inference service (`ml-service/`
   - **`/score` (200 requests):** p50 `1.18 ms` | **p95 `1.55 ms`** (`< 150 ms` target) | p99 `2.01 ms`
   - **`/explain` (50 requests, snapshot lookup + SHAP):** p50 `27.26 ms` | **p95 `29.32 ms`** | p99 `30.44 ms`
   - **`/whatif` (50 requests, snapshot lookup + `[p1, p99]` bounds + re-score):** p50 `21.43 ms` | **p95 `24.74 ms`** | p99 `25.32 ms`
-  - **Docker container (`heatcheck-ml-service:local`, `python:3.12.8-slim-bookworm`, non-root, bind-mounted Parquet over Docker Desktop WSL2):**
-    - **`HEALTHCHECK` status:** `healthy` (verified via `docker inspect --format "{{.State.Health.Status}}"`).
+  - **Docker container (`heatcheck-ml-service:local`, `python:3.12.8-slim-bookworm`, non-root, `HEALTHCHECK` = `healthy`):**
     - **Warm-up excluded:** `20` requests; **200 distinct families**.
-    - **`/score` (200 requests):** p50 `3.55 ms` | **p95 `5.62 ms`** (`< 150 ms` target) | p99 `6.37 ms` | mean `3.86 ms`
-    - **`/explain` (50 requests, bind-mounted snapshot lookup + SHAP):** p50 `92.26 ms` | **p95 `471.93 ms`** | p99 `545.28 ms` | mean `134.64 ms`
-    - **`/whatif` (50 requests, bind-mounted snapshot lookup + `[p1, p99]` bounds + re-score):** p50 `58.40 ms` | **p95 `132.57 ms`** | p99 `272.42 ms` | mean `80.18 ms`
-    - *Note:* `/explain` and `/whatif` container latencies are higher than local-process numbers because DuckDB reads `feature_snapshot.parquet` over Docker Desktop's Windows-to-WSL2 bind mount on each call. Caching the weekly snapshot in memory (or on container-local tmpfs) is a clear Phase 7 optimization candidate.
+    - **1. Per-request DuckDB over Windows→WSL2 bind mount (`n=200` `/score`, `n=50` `/explain`, `n=50` `/whatif`):**
+      - `/score`: p50 `3.55 ms` | p95 `5.62 ms` | p99 `6.37 ms`
+      - `/explain`: p50 `92.26 ms` | p95 `471.93 ms` | p99 `545.28 ms`
+      - `/whatif`: p50 `58.40 ms` | p95 `132.57 ms` | p99 `272.42 ms`
+    - **2. Bind-mount hypothesis test — snapshot copied to container-local `/tmp` (still per-request DuckDB; `n=200/50/50`):**
+      - `/score`: p50 `3.08 ms` | p95 `4.59 ms` | p99 `5.49 ms`
+      - `/explain`: p50 `20.22 ms` | p95 `23.22 ms` | p99 `28.56 ms` (**20.3× faster** than bind-mounted DuckDB)
+      - `/whatif`: p50 `17.27 ms` | p95 `20.58 ms` | p99 `23.09 ms` (**6.4× faster** than bind-mounted DuckDB)
+    - **3. Final — snapshots preloaded into memory at startup (zero per-request DuckDB open, bind-mounted volume; `n=200` on all 3 endpoints):**
+      - `/score` (`n=200`): p50 `2.19 ms` | **p95 `2.79 ms`** | p99 `3.80 ms` | mean `2.28 ms`
+      - `/explain` (`n=200`): p50 `6.83 ms` | **p95 `9.12 ms`** | p99 `12.20 ms` | mean `7.17 ms` (**51.7× faster** than bind-mounted DuckDB)
+      - `/whatif` (`n=200`): p50 `2.68 ms` | **p95 `3.69 ms`** | p99 `4.31 ms` | mean `2.84 ms` (**35.9× faster** than bind-mounted DuckDB)
 
 ---
 

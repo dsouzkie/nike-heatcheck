@@ -24,6 +24,13 @@ subprojects {
         useJUnitPlatform()
     }
 
+    tasks.withType<JacocoReport>().configureEach {
+        reports {
+            csv.required.set(true)
+            xml.required.set(true)
+        }
+    }
+
     configure<com.diffplug.gradle.spotless.SpotlessExtension> {
         lineEndings = com.diffplug.spotless.LineEnding.UNIX
         java {

@@ -80,6 +80,12 @@ class DomainModelValidationTest {
     assertEquals(12L, rle.retryAfterSeconds());
     assertEquals("not found", new NotFoundException("not found").getMessage());
     assertEquals("conflict", new IdempotencyConflictException("conflict").getMessage());
+    assertEquals("down", new MlServiceUnavailableException("down").getMessage());
+    assertEquals(
+        "down", new MlServiceUnavailableException("down", new RuntimeException("io")).getMessage());
+    assertEquals("oob", new InvalidSimulationException("oob").getMessage());
+    assertEquals(
+        "oob", new InvalidSimulationException("oob", new RuntimeException("422")).getMessage());
     assertEquals(Role.ADMIN, Role.valueOf("ADMIN"));
   }
 }

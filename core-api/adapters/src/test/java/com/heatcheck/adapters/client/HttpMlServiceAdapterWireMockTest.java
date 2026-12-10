@@ -18,14 +18,18 @@ import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import com.heatcheck.application.port.MlServicePort;
 import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.application.service.HeatCheckApplicationService;
+import com.heatcheck.domain.InvalidSimulationException;
 import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.ProductFamilyId;
 import com.heatcheck.domain.WeeklyRiskScore;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -39,6 +43,33 @@ class HttpMlServiceAdapterWireMockTest {
   @BeforeEach
   void resetWireMock() {
     wm.resetAll();
+  }
+
+  private static final class MutableClock extends Clock {
+    private final AtomicLong epochMillis;
+
+    MutableClock(long initialMillis) {
+      this.epochMillis = new AtomicLong(initialMillis);
+    }
+
+    void advanceMillis(long deltaMs) {
+      epochMillis.addAndGet(deltaMs);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneId.of("UTC");
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return Instant.ofEpochMilli(epochMillis.get());
+    }
   }
 
   private static final String EXPLAIN_OK_JSON =
@@ -67,18 +98,20 @@ class HttpMlServiceAdapterWireMockTest {
       int retryMaxAttempts,
       int cbWindowSize,
       long cbWaitOpenMs,
-      int cbHalfOpenCalls) {
+      int cbHalfOpenCalls,
+      Clock clock) {
     return new HttpMlServiceAdapter(
         wm.baseUrl(),
         500,
         readTimeoutMs,
         retryMaxAttempts,
-        20L,
+        10L,
         cbWindowSize,
         50.0f,
         cbWaitOpenMs,
         cbHalfOpenCalls,
-        new ObjectMapper());
+        new ObjectMapper(),
+        clock);
   }
 
   @Test
@@ -105,7 +138,7 @@ class HttpMlServiceAdapterWireMockTest {
                     .withHeader("Content-Type", "application/json")
                     .withBody(EXPLAIN_OK_JSON)));
 
-    HttpMlServiceAdapter adapter = newAdapter(1500, 3, 10, 1000, 2);
+    HttpMlServiceAdapter adapter = newAdapter(1500, 3, 10, 10_000L, 2, Clock.systemUTC());
     MlServicePort.ExplanationResult result =
         adapter.explain(new ProductFamilyId("0828047"), LocalDate.of(2020, 5, 25), 3);
 
@@ -120,12 +153,12 @@ class HttpMlServiceAdapterWireMockTest {
         post(urlEqualTo("/explain"))
             .willReturn(
                 aResponse()
-                    .withFixedDelay(400)
+                    .withFixedDelay(250)
                     .withStatus(200)
                     .withHeader("Content-Type", "application/json")
                     .withBody(EXPLAIN_OK_JSON)));
 
-    HttpMlServiceAdapter adapter = newAdapter(120, 2, 10, 1000, 2);
+    HttpMlServiceAdapter adapter = newAdapter(100, 2, 10, 10_000L, 2, Clock.systemUTC());
     assertThrows(
         MlServiceUnavailableException.class,
         () -> adapter.explain(new ProductFamilyId("0828047"), LocalDate.of(2020, 5, 25), 3));
@@ -133,15 +166,40 @@ class HttpMlServiceAdapterWireMockTest {
   }
 
   @Test
-  void circuitBreakerTransitionsClosedToOpenToHalfOpenToClosedAndServesStaleFallback()
-      throws Exception {
+  void http422OutOfRangeWhatIfIsNotRetriedAndDoesNotCountAgainstCircuitBreaker() {
+    wm.stubFor(
+        post(urlEqualTo("/whatif"))
+            .willReturn(
+                aResponse()
+                    .withStatus(422)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody("{\"detail\":\"Edited value 9999.0 outside [p1, p99] bounds\"}")));
+
+    HttpMlServiceAdapter adapter = newAdapter(1000, 3, 2, 10_000L, 2, Clock.systemUTC());
+    ProductFamilyId fid = new ProductFamilyId("0828047");
+    LocalDate week = LocalDate.of(2020, 5, 25);
+    List<MlServicePort.FeatureEditCommand> edits =
+        List.of(new MlServicePort.FeatureEditCommand("velocity_ratio", "set", 9999.0));
+
+    // 5 calls (> cbWindowSize=2): each must throw InvalidSimulationException, never retry,
+    // and never trip or count against the circuit breaker.
+    for (int i = 0; i < 5; i++) {
+      assertThrows(InvalidSimulationException.class, () -> adapter.whatIf(fid, week, edits));
+    }
+    wm.verify(5, postRequestedFor(urlEqualTo("/whatif")));
+    assertEquals(CircuitBreaker.State.CLOSED, adapter.circuitBreaker().getState());
+    assertEquals(0, adapter.circuitBreaker().getMetrics().getNumberOfFailedCalls());
+  }
+
+  @Test
+  void circuitBreakerTransitionsClosedToOpenToHalfOpenToClosedWithInjectedClock() {
     wm.stubFor(post(urlEqualTo("/explain")).willReturn(aResponse().withStatus(503)));
 
-    // No retries here so each explain() counts as 1 circuit-breaker call
-    HttpMlServiceAdapter adapter = newAdapter(1000, 1, 2, 150L, 2);
+    MutableClock clock = new MutableClock(1_700_000_000_000L);
+    HttpMlServiceAdapter adapter = newAdapter(1000, 1, 2, 10_000L, 2, clock);
     assertEquals(CircuitBreaker.State.CLOSED, adapter.circuitBreaker().getState());
 
-    // 2 consecutive failures trip the circuit breaker from CLOSED -> OPEN
+    // 2 consecutive failures trip CLOSED -> OPEN
     for (int i = 0; i < 2; i++) {
       assertThrows(
           MlServiceUnavailableException.class,
@@ -160,15 +218,15 @@ class HttpMlServiceAdapterWireMockTest {
             List.of(new WeeklyRiskScore(fid, week, 0.72, 0.31, 1, true, "lgbm-oof-sigmoid-v2")));
 
     HeatCheckApplicationService appService =
-        new HeatCheckApplicationService(store, adapter, () -> {}, Clock.systemUTC());
+        new HeatCheckApplicationService(store, adapter, () -> {}, clock);
     MlServicePort.ExplanationResult staleFallback = appService.getExplanation(fid, week);
     assertTrue(staleFallback.stale());
     assertEquals(0.72, staleFallback.rawScore(), 1e-9);
     // Verify WireMock was NOT called while circuit was OPEN
     wm.verify(2, postRequestedFor(urlEqualTo("/explain")));
 
-    // Wait for waitDurationInOpenState (150ms) and restore healthy backend
-    Thread.sleep(200L);
+    // Advance injected clock past waitDurationInOpenState (10_000ms) with ZERO Thread.sleep
+    clock.advanceMillis(10_500L);
     wm.stubFor(
         post(urlEqualTo("/explain"))
             .willReturn(

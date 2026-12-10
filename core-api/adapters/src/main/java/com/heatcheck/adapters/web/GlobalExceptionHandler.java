@@ -1,6 +1,7 @@
 package com.heatcheck.adapters.web;
 
 import com.heatcheck.domain.IdempotencyConflictException;
+import com.heatcheck.domain.InvalidSimulationException;
 import com.heatcheck.domain.InvalidTransitionException;
 import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.NotFoundException;
@@ -35,6 +36,15 @@ public class GlobalExceptionHandler {
         HttpStatus.UNPROCESSABLE_ENTITY,
         "invalid-transition",
         "Invalid Flag Transition",
+        ex.getMessage());
+  }
+
+  @ExceptionHandler(InvalidSimulationException.class)
+  public ResponseEntity<ProblemDetail> handleInvalidSimulation(InvalidSimulationException ex) {
+    return problem(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        "invalid-simulation",
+        "Invalid Simulation Request",
         ex.getMessage());
   }
 

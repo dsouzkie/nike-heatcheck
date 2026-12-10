@@ -164,3 +164,28 @@ def test_openapi_contract_matches_committed_file(tmp_path: Path) -> None:
     assert committed.is_file(), "ml-service/openapi.json must be committed"
     expected = json.loads(committed.read_text(encoding="utf-8"))
     assert app.openapi() == expected
+
+
+def test_snapshots_preloaded_in_memory_without_per_request_duckdb(
+    tmp_path: Path, monkeypatch: object
+) -> None:
+    import heatcheck_ml_service.model_store as ms
+
+    bundle_dir, scores_dir, _ = _build_fixture_bundle_and_snapshot(tmp_path)
+    client = TestClient(create_app(model_dir=bundle_dir, scores_dir=scores_dir))
+
+    def _forbid_duckdb(*args: object, **kwargs: object) -> None:
+        raise AssertionError("duckdb.connect must not be called on hot /explain or /whatif path")
+
+    monkeypatch.setattr(ms.duckdb, "connect", _forbid_duckdb)  # type: ignore[attr-defined]
+    exp = client.post("/explain", json={"family_id": "F000", "week": "2020-05-04", "top_k": 3})
+    assert exp.status_code == 200
+    wif = client.post(
+        "/whatif",
+        json={
+            "family_id": "F000",
+            "week": "2020-05-04",
+            "edits": [{"feature": "active_variants", "mode": "multiply", "value": 0.8}],
+        },
+    )
+    assert wif.status_code == 200

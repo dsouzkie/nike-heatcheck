@@ -27,9 +27,10 @@ Phase 4b wired `core-api`'s hexagonal ports to real infrastructure adapters and 
    - Verified Flyway `V1__initial_schema.sql` against real Postgres 16.
    - Verified inserting an unlisted week (`2025-01-06`) into `weekly_scores_default`, reproduced the **default-partition trap** (attaching `weekly_scores_2025` fails while `weekly_scores_default` holds matching rows), and verified the 4-step split procedure from ADR-0018.
    - Verified duplicate import idempotency and the ADR-0017 reconciliation query (`GET /v1/admin/scoring-runs/{week}/reconciliation`).
-   - Backfilled 6 real H&M scoring weeks (`2020-04-20` through `2020-05-25`, `22,503` scored family-week rows; spent holdout untouched) and captured `EXPLAIN (ANALYZE, BUFFERS)` with and without `idx_weekly_scores_watchlist` (recorded in `docs/design-doc.md`):
-     - **With `idx_weekly_scores_watchlist`:** `Index Only Scan` on `weekly_scores_2020_week_start_model_version_rank_family_id__idx`, **0 sort**, `weekly_scores_2020` `shared hit=6`, **Execution Time `0.276 ms`**.
-     - **Without `idx_weekly_scores_watchlist`:** `Seq Scan` on `weekly_scores_2020` (`19,669` rows filtered out) + `Hash Join` + `top-N heapsort`, `weekly_scores_2020` `shared hit=256`, **Execution Time `3.776 ms`** (**13.7× slower**).
+   - Backfilled 6 real H&M scoring weeks (`2020-04-20` through `2020-05-25`, `22,503` scored family-week rows in `weekly_scores_2020`; spent holdout untouched) and captured `EXPLAIN (ANALYZE, BUFFERS)` with and without `idx_weekly_scores_watchlist` (recorded in `docs/design-doc.md`):
+     - **With `idx_weekly_scores_watchlist`:** `Index Only Scan` on `weekly_scores_2020_week_start_model_version_rank_family_id__idx`, **0 sort**, `weekly_scores_2020` `Buffers: shared hit=6` (total `shared hit=157`), **Execution Time `0.276 ms`** (Planning `2.117 ms`).
+     - **Without `idx_weekly_scores_watchlist`:** `Seq Scan` on `weekly_scores_2020` (`19,669` rows filtered out) + `Hash Join` + `top-N heapsort`, `weekly_scores_2020` `Buffers: shared hit=256` (total `shared hit=307`), **Execution Time `3.776 ms`** (Planning `1.894 ms`).
+     - **Caveats:** Partitions are **yearly** (`weekly_scores_2020`), so no weekly partition-pruning benefit is claimed within 2020; scored weeks `<= 2020-04-20` (specifically `2020-04-20`) are **in-sample** for `lgbm-oof-sigmoid-v2` (`train_end = 2020-04-20`).
 
 5. **OpenAPI Contract & CI:**
    - Published `core-api/openapi.json` from the live Spring Boot `/v3/api-docs` endpoint.

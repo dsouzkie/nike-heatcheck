@@ -246,6 +246,62 @@ class FlagConsumerRedpandaIntegrationTest {
   }
 
   @Test
+  void routesMissingParentToDltWithReasonHeaderAfterRetriesExhausted() throws Exception {
+    String eventId = UUID.randomUUID().toString();
+    String orphanEvent =
+        """
+        {
+          "schema_version": "1.0",
+          "event_id": "%s",
+          "family_id": "0777999",
+          "week_start": "2020-05-25",
+          "raw_score": 0.61,
+          "calibrated_prob": 0.38,
+          "rank": 9,
+          "model_version": "lgbm-oof-sigmoid-v2",
+          "top_reasons": []
+        }
+        """
+            .formatted(eventId);
+
+    kafkaTemplate.send("heatcheck.flags.v1", "0777999", orphanEvent).get(10, TimeUnit.SECONDS);
+
+    Map<String, Object> props =
+        Map.of(
+            ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG,
+            redpanda.getBootstrapServers(),
+            ConsumerConfig.GROUP_ID_CONFIG,
+            "dlt-missing-parent-" + UUID.randomUUID(),
+            ConsumerConfig.AUTO_OFFSET_RESET_CONFIG,
+            "earliest",
+            ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class,
+            ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG,
+            StringDeserializer.class);
+
+    String observedReason = null;
+    try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(props)) {
+      consumer.subscribe(Collections.singletonList("heatcheck.flags.v1.dlt"));
+      long deadline = System.currentTimeMillis() + 20_000;
+      while (System.currentTimeMillis() < deadline && observedReason == null) {
+        ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(300));
+        for (ConsumerRecord<String, String> rec : records) {
+          if (rec.value() != null && rec.value().contains(eventId)) {
+            var hdr = rec.headers().lastHeader(KafkaConfig.DLT_REASON_HEADER);
+            if (hdr != null) {
+              observedReason = new String(hdr.value(), StandardCharsets.UTF_8);
+            }
+          }
+        }
+      }
+    }
+    assertEquals(
+        "MISSING_PARENT_SCORE",
+        observedReason,
+        "Exhausted missing-parent event must land on DLT with x-heatcheck-dlt-reason=MISSING_PARENT_SCORE");
+  }
+
+  @Test
   void publishesOpenApiContractAtApiDocsEndpoint() throws Exception {
     String openApiJson = restTemplate.getForObject("/v3/api-docs", String.class);
     assertNotNull(openApiJson);

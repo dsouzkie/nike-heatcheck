@@ -33,7 +33,7 @@ def create_app(
     resolved_scores_dir = scores_dir or Path(os.environ.get("SCORES_DIR", "data/scores"))
 
     model = ServingModel.load(resolved_model_dir)
-    snapshots = FeatureSnapshotStore(resolved_scores_dir)
+    snapshots = FeatureSnapshotStore(resolved_scores_dir, model.feature_columns)
 
     app = FastAPI(
         title="HeatCheck ML Service",

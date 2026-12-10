@@ -194,8 +194,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark ml-service /score, /explain, /whatif.")
     parser.add_argument("--base-url", type=str, default=None)
     parser.add_argument("--port", type=int, default=18001)
+    parser.add_argument("--n-score", type=int, default=200)
+    parser.add_argument("--n-explain", type=int, default=50)
+    parser.add_argument("--n-whatif", type=int, default=50)
     args = parser.parse_args()
-    print(json.dumps(run_benchmark(base_url=args.base_url, port=args.port), indent=2))
+    print(
+        json.dumps(
+            run_benchmark(
+                base_url=args.base_url,
+                port=args.port,
+                n_score_requests=args.n_score,
+                n_explain_requests=args.n_explain,
+                n_whatif_requests=args.n_whatif,
+            ),
+            indent=2,
+        )
+    )
     return 0
 
 

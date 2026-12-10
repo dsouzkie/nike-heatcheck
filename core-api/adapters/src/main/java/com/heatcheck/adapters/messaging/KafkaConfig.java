@@ -1,6 +1,8 @@
 package com.heatcheck.adapters.messaging;
 
+import java.nio.charset.StandardCharsets;
 import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
@@ -19,6 +21,8 @@ import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
     matchIfMissing = true)
 public class KafkaConfig {
 
+  public static final String DLT_REASON_HEADER = "x-heatcheck-dlt-reason";
+
   @Bean
   ConcurrentKafkaListenerContainerFactory<String, String> flagKafkaListenerContainerFactory(
       ConsumerFactory<String, String> consumerFactory,
@@ -30,6 +34,12 @@ public class KafkaConfig {
     DeadLetterPublishingRecoverer recoverer =
         new DeadLetterPublishingRecoverer(
             kafkaTemplate, (rec, ex) -> new TopicPartition(rec.topic() + ".dlt", rec.partition()));
+    recoverer.setHeadersFunction(
+        (rec, ex) -> {
+          RecordHeaders headers = new RecordHeaders();
+          headers.add(DLT_REASON_HEADER, classifyDltReason(ex).getBytes(StandardCharsets.UTF_8));
+          return headers;
+        });
 
     ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(maxRetries);
     backOff.setInitialInterval(initialIntervalMs);
@@ -44,5 +54,20 @@ public class KafkaConfig {
     factory.setConsumerFactory(consumerFactory);
     factory.setCommonErrorHandler(errorHandler);
     return factory;
+  }
+
+  static String classifyDltReason(Throwable ex) {
+    Throwable cur = ex;
+    while (cur != null) {
+      if (cur instanceof MissingParentScoreException) {
+        return "MISSING_PARENT_SCORE";
+      }
+      if (cur instanceof NonRetryableFlagEventException) {
+        String msg = cur.getMessage() != null ? cur.getMessage() : "";
+        return msg.contains("schema_version") ? "UNSUPPORTED_SCHEMA_VERSION" : "MALFORMED_PAYLOAD";
+      }
+      cur = cur.getCause();
+    }
+    return "CONSUMER_ERROR";
   }
 }

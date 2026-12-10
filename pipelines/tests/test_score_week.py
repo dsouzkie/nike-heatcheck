@@ -211,3 +211,68 @@ def test_weekly_job_persists_snapshot_emits_uuid5_events_and_matches_api_flags(
     exp = client.post("/explain", json={"family_id": top_fam, "week": target_week, "top_k": 3})
     assert exp.status_code == 200
     assert len(exp.json()["reasons"]) == 3
+
+
+def test_score_week_ndjson_matches_parquet_row_for_row(tmp_path: Path) -> None:
+    bundle_dir, feat_path, lbl_path, target_week = _setup_weekly_fixture(tmp_path)
+    scores_dir = tmp_path / "scores"
+    pub = InMemoryEventPublisher()
+    summary = run_weekly_scoring(
+        week=target_week,
+        features_path=feat_path,
+        labels_path=lbl_path,
+        model_dir=bundle_dir,
+        scores_dir=scores_dir,
+        publisher=pub,
+        top_k=5,
+    )
+    assert summary["n_scored"] == 25
+
+    ndjson_path = scores_dir / f"week={target_week}" / "scores.ndjson"
+    pq_path = (scores_dir / f"week={target_week}" / "scores.parquet").as_posix()
+    assert ndjson_path.is_file()
+
+    ndjson_rows = [
+        json.loads(line) for line in ndjson_path.read_text(encoding="utf-8").strip().splitlines()
+    ]
+    con = duckdb.connect()
+    try:
+        pq_rows = (
+            con.execute(
+                "SELECT family_id, CAST(week_start AS VARCHAR) AS week_start, raw_score, "
+                "calibrated_prob, rank, is_flagged, model_version "
+                f"FROM read_parquet('{pq_path}') "
+                "ORDER BY rank ASC"
+            )
+            .df()
+            .to_dict(orient="records")
+        )
+    finally:
+        con.close()
+
+    expected_fields = {
+        "family_id",
+        "week_start",
+        "raw_score",
+        "calibrated_prob",
+        "rank",
+        "is_flagged",
+        "model_version",
+    }
+    assert len(ndjson_rows) == len(pq_rows) == 25
+    for nd_row, pq_row in zip(ndjson_rows, pq_rows, strict=True):
+        assert set(nd_row.keys()) == expected_fields
+        assert isinstance(nd_row["family_id"], str)
+        assert isinstance(nd_row["week_start"], str)
+        assert isinstance(nd_row["raw_score"], float)
+        assert isinstance(nd_row["calibrated_prob"], float)
+        assert isinstance(nd_row["rank"], int)
+        assert isinstance(nd_row["is_flagged"], bool)
+        assert isinstance(nd_row["model_version"], str)
+        assert nd_row["family_id"] == pq_row["family_id"]
+        assert nd_row["week_start"] == pq_row["week_start"]
+        assert abs(nd_row["raw_score"] - float(pq_row["raw_score"])) <= 1e-12
+        assert abs(nd_row["calibrated_prob"] - float(pq_row["calibrated_prob"])) <= 1e-12
+        assert nd_row["rank"] == int(pq_row["rank"])
+        assert nd_row["is_flagged"] == bool(pq_row["is_flagged"])
+        assert nd_row["model_version"] == pq_row["model_version"]

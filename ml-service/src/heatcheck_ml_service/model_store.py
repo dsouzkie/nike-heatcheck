@@ -160,32 +160,54 @@ class ServingModel:
 
 
 class FeatureSnapshotStore:
-    """Read-only lookup over weekly feature_snapshot.parquet files persisted by score_week."""
+    """In-memory lookup over weekly feature_snapshot.parquet files preloaded at startup.
 
-    def __init__(self, scores_dir: Path) -> None:
+    Loading snapshots into memory at startup eliminates per-request DuckDB connection overhead and
+    bind-mount filesystem latency on /explain and /whatif.
+    """
+
+    def __init__(self, scores_dir: Path, feature_columns: tuple[str, ...] | None = None) -> None:
         self.scores_dir = scores_dir
+        self._cache: dict[str, dict[str, dict[str, float | None]]] = {}
+        if feature_columns is not None and scores_dir.is_dir():
+            for week_dir in sorted(scores_dir.glob("week=*")):
+                snap_path = week_dir / "feature_snapshot.parquet"
+                if snap_path.is_file():
+                    week = week_dir.name.removeprefix("week=")
+                    self._load_week(week, snap_path, feature_columns)
+
+    def _load_week(
+        self, week: str, snap_path: Path, feature_columns: tuple[str, ...]
+    ) -> dict[str, dict[str, float | None]]:
+        col_sql = ", ".join(f'"{c}"' for c in feature_columns)
+        con = duckdb.connect()
+        try:
+            rows = con.execute(
+                f"SELECT family_id, {col_sql} FROM read_parquet('{snap_path.as_posix()}')"
+            ).fetchall()
+        finally:
+            con.close()
+        week_map: dict[str, dict[str, float | None]] = {}
+        for row in rows:
+            fam_id = str(row[0])
+            week_map[fam_id] = {
+                col: (
+                    None
+                    if val is None or (isinstance(val, float) and math.isnan(val))
+                    else float(val)
+                )
+                for col, val in zip(feature_columns, row[1:], strict=True)
+            }
+        self._cache[week] = week_map
+        return week_map
 
     def get_features(
         self, family_id: str, week: str, feature_columns: tuple[str, ...]
     ) -> dict[str, float | None] | None:
-        snap_path = self.scores_dir / f"week={week}" / "feature_snapshot.parquet"
-        if not snap_path.is_file():
-            return None
-        col_sql = ", ".join(f'"{c}"' for c in feature_columns)
-        con = duckdb.connect()
-        try:
-            row = con.execute(
-                f"SELECT {col_sql} FROM read_parquet('{snap_path.as_posix()}') "
-                f"WHERE family_id = ? LIMIT 1",
-                [family_id],
-            ).fetchone()
-        finally:
-            con.close()
-        if row is None:
-            return None
-        return {
-            col: (
-                None if val is None or (isinstance(val, float) and math.isnan(val)) else float(val)
-            )
-            for col, val in zip(feature_columns, row, strict=True)
-        }
+        week_map = self._cache.get(week)
+        if week_map is None:
+            snap_path = self.scores_dir / f"week={week}" / "feature_snapshot.parquet"
+            if not snap_path.is_file():
+                return None
+            week_map = self._load_week(week, snap_path, feature_columns)
+        return week_map.get(family_id)

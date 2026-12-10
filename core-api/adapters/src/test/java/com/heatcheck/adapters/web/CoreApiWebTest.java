@@ -20,6 +20,7 @@ import com.heatcheck.application.port.RateLimiter;
 import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.application.service.HeatCheckApplicationService;
 import com.heatcheck.domain.IdempotencyConflictException;
+import com.heatcheck.domain.InvalidSimulationException;
 import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.NotFoundException;
 import com.heatcheck.domain.ProductFamilyId;
@@ -221,6 +222,26 @@ class CoreApiWebTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(503));
+  }
+
+  @Test
+  void simulationOutOfBoundsReturns422ProblemJsonNot503() throws Exception {
+    when(rateLimiter.tryConsume(any())).thenReturn(new RateLimiter.RateLimitDecision(true, 10, 0));
+    when(service.runSimulation(eq("sim-oob-1"), any(), any(), anyList()))
+        .thenThrow(new InvalidSimulationException("Edited value 9999.0 outside [p1, p99] bounds"));
+
+    String body =
+        "{\"familyId\":\"0828047\",\"week\":\"2020-05-25\","
+            + "\"edits\":[{\"feature\":\"velocity_ratio\",\"mode\":\"set\",\"value\":9999.0}]}";
+    mvc.perform(
+            post("/v1/simulations")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_PLANNER")))
+                .header("Idempotency-Key", "sim-oob-1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(422));
   }
 
   private static String base64Url(String text) {

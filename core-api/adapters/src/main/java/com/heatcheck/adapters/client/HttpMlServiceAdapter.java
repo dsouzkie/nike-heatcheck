@@ -2,19 +2,23 @@ package com.heatcheck.adapters.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.heatcheck.application.port.MlServicePort;
+import com.heatcheck.domain.InvalidSimulationException;
 import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.ProductFamilyId;
 import com.heatcheck.domain.Reason;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
+import io.github.resilience4j.circuitbreaker.internal.CircuitBreakerStateMachine;
 import io.github.resilience4j.core.IntervalFunction;
 import io.github.resilience4j.retry.Retry;
 import io.github.resilience4j.retry.RetryConfig;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -48,6 +52,32 @@ public class HttpMlServiceAdapter implements MlServicePort {
       @Value("${heatcheck.ml-service.cb-wait-open-ms:10000}") long cbWaitOpenMs,
       @Value("${heatcheck.ml-service.cb-half-open-calls:2}") int cbHalfOpenCalls,
       ObjectMapper objectMapper) {
+    this(
+        baseUrl,
+        connectTimeoutMs,
+        readTimeoutMs,
+        retryMaxAttempts,
+        retryInitialWaitMs,
+        cbWindowSize,
+        cbFailureRate,
+        cbWaitOpenMs,
+        cbHalfOpenCalls,
+        objectMapper,
+        Clock.systemUTC());
+  }
+
+  public HttpMlServiceAdapter(
+      String baseUrl,
+      int connectTimeoutMs,
+      int readTimeoutMs,
+      int retryMaxAttempts,
+      long retryInitialWaitMs,
+      int cbWindowSize,
+      float cbFailureRate,
+      long cbWaitOpenMs,
+      int cbHalfOpenCalls,
+      ObjectMapper objectMapper,
+      Clock clock) {
     SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
     factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
@@ -63,9 +93,10 @@ public class HttpMlServiceAdapter implements MlServicePort {
             .waitDurationInOpenState(Duration.ofMillis(cbWaitOpenMs))
             .permittedNumberOfCallsInHalfOpenState(cbHalfOpenCalls)
             .automaticTransitionFromOpenToHalfOpenEnabled(false)
+            .currentTimestampFunction(c -> clock.millis(), TimeUnit.MILLISECONDS)
             .ignoreExceptions(HttpClientErrorException.class)
             .build();
-    this.circuitBreaker = CircuitBreaker.of("ml-service", cbConfig);
+    this.circuitBreaker = new CircuitBreakerStateMachine("ml-service", cbConfig, clock);
 
     RetryConfig retryConfig =
         RetryConfig.custom()
@@ -88,6 +119,10 @@ public class HttpMlServiceAdapter implements MlServicePort {
     try {
       return withRetry.get();
     } catch (HttpClientErrorException ex) {
+      if (ex.getStatusCode().value() == 422) {
+        throw new InvalidSimulationException(
+            "ml-service rejected " + operation + " (422): " + ex.getResponseBodyAsString(), ex);
+      }
       throw new IllegalArgumentException(
           "ml-service rejected " + operation + " with HTTP " + ex.getStatusCode().value(), ex);
     } catch (CallNotPermittedException ex) {
