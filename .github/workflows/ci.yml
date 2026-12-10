@@ -77,3 +77,40 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+
+  e2e:
+    name: Playwright E2E + axe (docker-compose demo)
+    runs-on: ubuntu-latest
+    needs: [java, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start docker-compose demo stack
+        run: |
+          docker compose --profile demo up -d --build postgres redis redpanda demo-ml-stub core-api-demo web-demo
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/actuator/health && curl -fsS http://localhost:3000/ > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+      - name: Seed demo stack with committed week-2020-05-25 scores
+        run: python scripts/seed_demo.py
+      - name: Install Playwright & run E2E + axe suite
+        working-directory: web
+        env:
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Tear down docker-compose demo stack
+        if: always()
+        run: docker compose --profile demo down -v
