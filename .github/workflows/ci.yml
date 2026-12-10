@@ -114,3 +114,19 @@ jobs:
       - name: Tear down docker-compose demo stack
         if: always()
         run: docker compose --profile demo down -v
+
+  observability:
+    name: Prometheus Alert Rules (promtool)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Prometheus config and run alert rule unit tests
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "${{ github.workspace }}/deploy/observability:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.1 \
+            check rules /etc/prometheus/alerts.yml
+          docker run --rm --entrypoint promtool \
+            -v "${{ github.workspace }}/deploy/observability:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.1 \
+            test rules /etc/prometheus/alerts.test.yml

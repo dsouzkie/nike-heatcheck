@@ -1,6 +1,7 @@
 package com.heatcheck.adapters.client;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.heatcheck.adapters.observability.TraceContextFilter;
 import com.heatcheck.application.port.MlServicePort;
 import com.heatcheck.domain.InvalidSimulationException;
 import com.heatcheck.domain.MlServiceUnavailableException;
@@ -81,7 +82,19 @@ public class HttpMlServiceAdapter implements MlServicePort {
     SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
     factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-    this.restClient = RestClient.builder().baseUrl(baseUrl).requestFactory(factory).build();
+    this.restClient =
+        RestClient.builder()
+            .baseUrl(baseUrl)
+            .requestFactory(factory)
+            .requestInterceptor(
+                (req, body, execution) -> {
+                  req.getHeaders()
+                      .set(
+                          TraceContextFilter.TRACEPARENT_HEADER,
+                          TraceContextFilter.currentTraceparent());
+                  return execution.execute(req, body);
+                })
+            .build();
     this.objectMapper = objectMapper;
 
     CircuitBreakerConfig cbConfig =

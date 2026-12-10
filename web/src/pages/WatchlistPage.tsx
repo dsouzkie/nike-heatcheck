@@ -128,7 +128,12 @@ export function WatchlistPage() {
 
       {!isLoading && !error && items.length > 0 ? (
         <>
-          <div className="table-wrap">
+          <div
+            className="table-wrap"
+            tabIndex={0}
+            role="region"
+            aria-label="Watchlist product families table"
+          >
             <table className="hc-table">
               <thead>
                 <tr>

@@ -104,7 +104,12 @@ export function ModelHealthPage() {
               Excludes the December winter sale. Displayed in server order
               without reordering.
             </p>
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Model health metrics table"
+            >
               <table className="hc-table">
                 <thead>
                   <tr>
@@ -187,7 +192,12 @@ export function ModelHealthPage() {
               period. Most true onsets (~94.5% under Top-50) are not flagged
               &ge; 2 weeks ahead.
             </p>
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Model health metrics table"
+            >
               <table className="hc-table">
                 <thead>
                   <tr>
@@ -237,7 +247,12 @@ export function ModelHealthPage() {
             <h2 style={{ margin: "0 0 12px", fontSize: "20px" }}>
               Lift Across Validation Folds &amp; Holdout
             </h2>
-            <div className="table-wrap">
+            <div
+              className="table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Model health metrics table"
+            >
               <table className="hc-table">
                 <thead>
                   <tr>

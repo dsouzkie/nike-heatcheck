@@ -98,6 +98,24 @@ export function configureAuthCallbacks(
   onUnauthorized = handleUnauthorized;
 }
 
+function generateTraceparent(): string {
+  const bytes = new Uint8Array(24);
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.getRandomValues === "function"
+  ) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return `00-${hex.slice(0, 32)}-${hex.slice(32, 48)}-01`;
+}
+
 async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -106,6 +124,9 @@ async function apiFetch<T>(
   const headers = new Headers(init.headers);
   if (!headers.has("Accept")) {
     headers.set("Accept", "application/json, application/problem+json");
+  }
+  if (!headers.has("traceparent")) {
+    headers.set("traceparent", generateTraceparent());
   }
   if (!options.skipAuth) {
     const token = tokenGetter();

@@ -1,0 +1,99 @@
+groups:
+  - name: heatcheck_slo_and_service_alerts
+    rules:
+      # Pre-committed Watchlist Read Latency SLO: p95 < 200ms (ADR-0027)
+      - alert: WatchlistP95LatencyHigh
+        expr: >
+          histogram_quantile(
+            0.95,
+            sum by (le) (
+              rate(http_server_requests_seconds_bucket{uri="/v1/families",method="GET"}[5m])
+            )
+          ) > 0.200
+        for: 5m
+        labels:
+          severity: warning
+          slo: watchlist_latency
+        annotations:
+          summary: "Watchlist GET /v1/families p95 latency exceeds 200ms SLO"
+          runbook: "docs/runbook.md#3-watchlist-p95-latency-slo-breach"
+
+      # Pre-committed Availability SLO: 99.5% over 30d (0.5% error budget)
+      # Fast burn: 14.4x budget burn = 7.2% 5xx rate over 5m & 1h
+      - alert: CoreApiErrorBudgetFastBurn
+        expr: >
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1e-6)
+          ) > 0.072
+          and
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[1h]))
+            /
+            clamp_min(sum(rate(http_server_requests_seconds_count[1h])), 1e-6)
+          ) > 0.072
+        for: 2m
+        labels:
+          severity: critical
+          slo: api_availability
+        annotations:
+          summary: "core-api 5xx rate exceeds 14.4x error budget burn (>7.2%)"
+          runbook: "docs/runbook.md#4-core-api-availability-slo-burn"
+
+      - alert: MlServiceCircuitBreakerOpen
+        expr: resilience4j_circuitbreaker_state{name="ml-service",state="open"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Resilience4j circuit breaker for ml-service is OPEN"
+          runbook: "docs/runbook.md#2-ml-service-circuit-breaker-open--degraded-mode"
+
+      - alert: KafkaFlagConsumerLagHigh
+        expr: kafka_consumer_fetch_manager_records_lag_max{topic="heatcheck.flags.v1"} > 500
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FlagRaised Kafka consumer lag exceeds 500 messages"
+          runbook: "docs/runbook.md#5-kafka-flag-consumer-lag-high"
+
+  - name: heatcheck_ml_drift_alerts
+    rules:
+      # PSI thresholds per ADR-0028 (shifted-dataset test proves wiring, not threshold validity)
+      - alert: ModelDriftWarn
+        expr: heatcheck_drift_max_psi >= 0.10 and heatcheck_drift_max_psi < 0.25
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Weekly model feature or score PSI in WARN range (0.10 - 0.25)"
+          runbook: "docs/runbook.md#6-model-feature-or-score-drift-psi"
+
+      - alert: ModelDriftCritical
+        expr: heatcheck_drift_max_psi >= 0.25
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Weekly model feature or score PSI >= 0.25 (CRITICAL drift)"
+          runbook: "docs/runbook.md#6-model-feature-or-score-drift-psi"
+
+  - name: heatcheck_agent_alerts_pending_live_results
+    rules:
+      # Structurally wired; threshold tuning and live validation pending Phase 5c live results.
+      - alert: AgentLlmFailureRateHigh
+        expr: >
+          (
+            sum(rate(heatcheck_agent_calls_total{outcome="error"}[15m]))
+            /
+            clamp_min(sum(rate(heatcheck_agent_calls_total[15m])), 1e-6)
+          ) > 0.10
+        for: 5m
+        labels:
+          severity: warning
+          status: pending_live_results
+        annotations:
+          summary: "Agent LLM failure rate > 10% (pending Phase 5c live calibration)"
+          runbook: "docs/runbook.md#7-agent-llm-failure-rate-high-pending-live-results"

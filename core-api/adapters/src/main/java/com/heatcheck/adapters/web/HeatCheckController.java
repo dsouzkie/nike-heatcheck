@@ -145,10 +145,15 @@ public class HeatCheckController {
               boundsNode.has("train_end") ? boundsNode.get("train_end").asText() : "2020-04-20",
               boundsMap);
     }
+    JsonNode driftNode = readJsonArtifact("metrics/drift_latest.json");
+    String driftStatus =
+        (driftNode != null && driftNode.has("status"))
+            ? driftNode.get("status").asText()
+            : "INSUFFICIENT_SAMPLES";
     return new ModelMetricsResponse(
         activeMv,
         latestWeek,
-        "TBD (measure in Phase 7)",
+        driftStatus,
         "2020-04-20",
         true,
         baseline,

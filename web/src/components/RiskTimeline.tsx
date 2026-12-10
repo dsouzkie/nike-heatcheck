@@ -124,7 +124,13 @@ export function RiskTimeline({
         </ResponsiveContainer>
       </div>
 
-      <div className="table-wrap" style={{ marginTop: "16px" }}>
+      <div
+        className="table-wrap"
+        style={{ marginTop: "16px" }}
+        tabIndex={0}
+        role="region"
+        aria-label="Weekly markdown risk table"
+      >
         <table className="hc-table">
           <thead>
             <tr>

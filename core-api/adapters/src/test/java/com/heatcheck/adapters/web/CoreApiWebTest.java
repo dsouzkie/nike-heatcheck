@@ -268,7 +268,7 @@ class CoreApiWebTest {
                 .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_PLANNER"))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.activeModelVersion").value("lgbm-oof-sigmoid-v2"))
-        .andExpect(jsonPath("$.driftStatus").value("TBD (measure in Phase 7)"))
+        .andExpect(jsonPath("$.driftStatus").value("CRITICAL"))
         .andExpect(jsonPath("$.holdoutSpent").value(true))
         .andExpect(jsonPath("$.baselineReport").isMap())
         .andExpect(jsonPath("$.modelHealthSummary.holdout_v1_verbatim.length()").value(5))

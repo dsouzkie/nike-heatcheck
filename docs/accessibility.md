@@ -51,6 +51,10 @@ Run via `@axe-core/playwright` (`tags: wcag2a, wcag2aa, wcag21a, wcag21aa, wcag2
 
 *(Honest note: Accessibility meets `>= 95` on all 5 audited routes (`96–100`). Full-load public routes and Family Detail / Model Health transitions meet `>= 90` Performance (`97–100`), while the Watchlist post-login transition median is `85` (`[97, 84, 85]`, TBT `352 ms`) under simulated Moto G Power CPU throttling.)*
 
+### Remaining Findings Investigation (Phase 7a Follow-Up)
+- **Two `96` Accessibility scores (Family Detail & Model Health):** Caused by Lighthouse's `scrollable-region-focusable` audit on wide horizontal tables inside `.table-wrap` (`overflow-x: auto` without keyboard focusability). **Fixed** in `RiskTimeline.tsx`, `ModelHealthPage.tsx`, and `WatchlistPage.tsx` by adding `tabIndex={0}`, `role="region"`, and descriptive `aria-label` to every `.table-wrap`.
+- **Open Watchlist TBT (`352 ms`, timespan Performance `85`):** Occurs during the post-login SPA transition (sign-in JWT decode → route swap → TanStack Query hydration → 20-row table + badge mount under Moto G Power 4× CPU throttling). **Documented as open** (not fixed in 7a; acceptable for an internal planner tool and tracked for future memoization/pagination tuning).
+
 ---
 
 ## 3. Manual Keyboard-Only & Screen-Reader Checklist (For Human Owner)

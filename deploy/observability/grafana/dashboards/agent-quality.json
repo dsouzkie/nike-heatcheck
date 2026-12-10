@@ -1,0 +1,22 @@
+{
+  "title": "HeatCheck — Agent Quality (Pending Phase 5c Live Results)",
+  "uid": "heatcheck-agent-quality",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["heatcheck", "agent", "pending-live-results"],
+  "description": "Metric panels wired structurally; populated with live LLM latency, token cost, and regeneration data pending Phase 5c live evaluation runs.",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Agent Call Outcomes (Pending Live Results)",
+      "targets": [{ "expr": "sum by (outcome) (rate(heatcheck_agent_calls_total[5m]))" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Agent Regeneration & Verifier Reject Rate (Pending Live Results)",
+      "targets": [{ "expr": "rate(heatcheck_agent_regenerations_total[15m])" }]
+    }
+  ]
+}
