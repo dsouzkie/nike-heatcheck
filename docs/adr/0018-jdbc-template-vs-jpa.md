@@ -18,3 +18,10 @@ Use **Spring `JdbcTemplate` / `NamedParameterJdbcTemplate`** (with explicit SQL 
 ## Consequences
 - **Positive:** Full control over PostgreSQL `ON CONFLICT` batch upserts, partitioned table queries, and `EXPLAIN ANALYZE` plans; zero ORM magic or lazy-loading exceptions; trivial mapping directly to pure Java 21 `domain` records.
 - **Negative:** Explicit SQL row mappers (~10–20 lines per repository) instead of derived method names.
+
+## Operational Note: PostgreSQL Default-Partition Trap (`weekly_scores_default`)
+`V1__initial_schema.sql` creates `weekly_scores_default` so unlisted future weeks never fail ingestion. However, PostgreSQL **forbids attaching or creating an explicit range partition** (e.g., `weekly_scores_2025`) if `weekly_scores_default` already contains rows within that range. Procedure to split out a new partition safely:
+1. Begin a transaction and copy rows for the target range from `weekly_scores_default` into a staging table (`CREATE TEMP TABLE _move AS SELECT * FROM weekly_scores_default WHERE week_start >= ... AND week_start < ...`).
+2. Delete those rows from `weekly_scores_default`.
+3. Create the explicit partition (`CREATE TABLE weekly_scores_2025 PARTITION OF weekly_scores FOR VALUES FROM ('2025-01-01') TO ('2026-01-01')`).
+4. Re-insert from `_move` into `weekly_scores` and commit.

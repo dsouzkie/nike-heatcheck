@@ -359,4 +359,28 @@ public class JdbcScoreStoreAdapter implements ScoreStorePort {
         });
     return scores.size();
   }
+
+  @Override
+  public List<UnreconciledFlag> findUnreconciledFlags(LocalDate weekStart) {
+    return jdbc.query(
+        """
+        SELECT ws.family_id, ws.week_start, ws.model_version, ws.rank
+        FROM weekly_scores ws
+        LEFT JOIN flags f
+          ON f.family_id = ws.family_id
+         AND f.week_start = ws.week_start
+         AND f.model_version = ws.model_version
+        WHERE ws.week_start = ?
+          AND ws.is_flagged = TRUE
+          AND f.id IS NULL
+        ORDER BY ws.rank ASC
+        """,
+        (rs, i) ->
+            new UnreconciledFlag(
+                new ProductFamilyId(rs.getString("family_id")),
+                rs.getDate("week_start").toLocalDate(),
+                rs.getString("model_version"),
+                rs.getInt("rank")),
+        Date.valueOf(weekStart));
+  }
 }

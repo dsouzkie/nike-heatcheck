@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -106,13 +107,54 @@ def test_weekly_job_persists_snapshot_emits_uuid5_events_and_matches_api_flags(
     assert (scores_dir / f"week={target_week}" / "scores.parquet").is_file()
     assert (scores_dir / f"week={target_week}" / "scores.ndjson").is_file()
     assert (scores_dir / f"week={target_week}" / "feature_snapshot.parquet").is_file()
-    ndjson_lines = (
-        (scores_dir / f"week={target_week}" / "scores.ndjson")
+    ndjson_records = [
+        json.loads(line)
+        for line in (scores_dir / f"week={target_week}" / "scores.ndjson")
         .read_text(encoding="utf-8")
         .strip()
         .splitlines()
-    )
-    assert len(ndjson_lines) == 25
+    ]
+    assert len(ndjson_records) == 25
+    expected_fields = {
+        "family_id",
+        "week_start",
+        "raw_score",
+        "calibrated_prob",
+        "rank",
+        "is_flagged",
+        "model_version",
+    }
+    con_check = duckdb.connect()
+    try:
+        pq_rows = (
+            con_check.execute(
+                f"SELECT family_id, CAST(week_start AS VARCHAR) AS week_start, raw_score, "
+                f"calibrated_prob, rank, is_flagged, model_version "
+                f"FROM read_parquet('{(scores_dir / f'week={target_week}' / 'scores.parquet').as_posix()}') "
+                f"ORDER BY rank ASC"
+            )
+            .df()
+            .to_dict(orient="records")
+        )
+    finally:
+        con_check.close()
+    assert len(ndjson_records) == len(pq_rows)
+    for nd_row, pq_row in zip(ndjson_records, pq_rows, strict=True):
+        assert set(nd_row.keys()) == expected_fields
+        assert isinstance(nd_row["family_id"], str)
+        assert isinstance(nd_row["week_start"], str)
+        assert isinstance(nd_row["raw_score"], float)
+        assert isinstance(nd_row["calibrated_prob"], float)
+        assert isinstance(nd_row["rank"], int)
+        assert isinstance(nd_row["is_flagged"], bool)
+        assert isinstance(nd_row["model_version"], str)
+        assert nd_row["family_id"] == pq_row["family_id"]
+        assert nd_row["week_start"] == pq_row["week_start"]
+        assert abs(nd_row["raw_score"] - float(pq_row["raw_score"])) <= 1e-12
+        assert abs(nd_row["calibrated_prob"] - float(pq_row["calibrated_prob"])) <= 1e-12
+        assert nd_row["rank"] == int(pq_row["rank"])
+        assert nd_row["is_flagged"] == bool(pq_row["is_flagged"])
+        assert nd_row["model_version"] == pq_row["model_version"]
 
     # Deterministic uuid5 event_id and schema_version across runs
     assert len(pub1.events) == top_k

@@ -14,7 +14,7 @@ This walkthrough covers **Phase 4a** of `core-api/`: ADRs 0017–0019, pure-Java
 2. **Hexagonal `domain` & `application` Modules (Pure Java 21, Zero Framework Deps)**
    - `domain/`: `ProductFamily`, `ProductFamilyId`, `WeeklyRiskScore`, `Flag` (state machine + `onRedelivery` preserving `ACKNOWLEDGED`/`DISMISSED`/`RESOLVED` so redeliveries never reset to `NEW`), `FlagStatus`, `Reason`, `Simulation`, `ModelVersion`, `Role`, and typed domain exceptions.
    - `application/`: `RateLimiter` port + `InMemoryTokenBucketRateLimiter` (clock-injectable, tested across 40 concurrent threads), `ScoreStorePort`, `MlServicePort`, `CacheInvalidationPort`, and `HeatCheckApplicationService` (including `Idempotency-Key` replay vs. `409` payload-mismatch conflict).
-   - Enforced mechanically by **ArchUnit** (`DomainArchitectureTest`, `HexagonalArchitectureTest`) and **JaCoCo `>= 80%` line coverage** (`jacocoTestCoverageVerification` wired into `gradle check`).
+   - Enforced mechanically by **ArchUnit** (`DomainArchitectureTest`, `HexagonalArchitectureTest`) and **JaCoCo `>= 80%` line coverage** (`jacocoTestCoverageVerification` wired into `gradle check`). Note: `adapters` is intentionally outside the unit-test JaCoCo gate and is verified via Spring `@WebMvcTest`, contract tests, and Phase 4b Testcontainers integration tests.
 
 3. **Flyway Partitioned Schema & REST `/v1` Adapters**
    - `V1__initial_schema.sql`: `families`, `model_versions`, `weekly_scores` (**range-partitioned by `week_start`** with `2018`, `2019`, `2020`, and **`weekly_scores_default`** so unlisted weeks always insert cleanly), `flags` (unique `event_id`), `reasons`, `simulations` (unique `idempotency_key` + `request_hash`), `audit_log`, and covering watchlist index `idx_weekly_scores_watchlist`.

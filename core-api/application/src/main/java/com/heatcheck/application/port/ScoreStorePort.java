@@ -42,6 +42,15 @@ public interface ScoreStorePort {
 
   int batchUpsertWeeklyScores(List<WeeklyRiskScore> scores);
 
+  /**
+   * Reconciliation query (ADR-0017): returns flagged weekly_scores rows for {@code weekStart} that
+   * do not yet have a corresponding row in {@code flags}.
+   */
+  List<UnreconciledFlag> findUnreconciledFlags(LocalDate weekStart);
+
+  record UnreconciledFlag(
+      ProductFamilyId familyId, LocalDate weekStart, String modelVersion, int rank) {}
+
   record WatchlistRow(
       ProductFamilyId familyId,
       String familyName,

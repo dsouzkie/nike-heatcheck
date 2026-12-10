@@ -9,7 +9,7 @@ Status: Outline (Phase 0) — sections marked `TBD` will be populated with measu
 ### Goals
 - Predict weekly markdown-onset risk within $N \in \{2, 4, 6\}$ weeks (primary $N = 4$) per retail product family (`product_code`) without temporal leakage.
 - Provide deterministic, human-readable SHAP-derived reasons for every flagged family and interactive counterfactual sensitivity ("what-if") re-scoring.
-- Deliver a fault-tolerant Java 21 / Spring Boot platform (`core-api`) with versioned REST APIs, Kafka-based flag ingestion, Redis caching/rate limiting, and full OpenTelemetry observability.
+- Deliver a Java 21 / Spring Boot platform (`core-api`) designed to degrade gracefully with versioned REST APIs, Kafka-based flag ingestion, Redis caching/rate limiting, and full OpenTelemetry observability.
 - Provide a grounded, tool-calling LLM agent with numeric verification and an automated evaluation harness.
 
 ### Non-Goals

@@ -42,7 +42,13 @@ This walkthrough explains the stateless FastAPI inference service (`ml-service/`
   - **`/score` (200 requests):** p50 `1.18 ms` | **p95 `1.55 ms`** (`< 150 ms` target) | p99 `2.01 ms`
   - **`/explain` (50 requests, snapshot lookup + SHAP):** p50 `27.26 ms` | **p95 `29.32 ms`** | p99 `30.44 ms`
   - **`/whatif` (50 requests, snapshot lookup + `[p1, p99]` bounds + re-score):** p50 `21.43 ms` | **p95 `24.74 ms`** | p99 `25.32 ms`
-  - **Docker container `HEALTHCHECK` & container benchmark:** `TBD (Docker Desktop daemon was stopped during Phase 3.1; run docker build + bench_score.py --base-url http://127.0.0.1:8001 once Docker Desktop is started)`.
+  - **Docker container (`heatcheck-ml-service:local`, `python:3.12.8-slim-bookworm`, non-root, bind-mounted Parquet over Docker Desktop WSL2):**
+    - **`HEALTHCHECK` status:** `healthy` (verified via `docker inspect --format "{{.State.Health.Status}}"`).
+    - **Warm-up excluded:** `20` requests; **200 distinct families**.
+    - **`/score` (200 requests):** p50 `3.55 ms` | **p95 `5.62 ms`** (`< 150 ms` target) | p99 `6.37 ms` | mean `3.86 ms`
+    - **`/explain` (50 requests, bind-mounted snapshot lookup + SHAP):** p50 `92.26 ms` | **p95 `471.93 ms`** | p99 `545.28 ms` | mean `134.64 ms`
+    - **`/whatif` (50 requests, bind-mounted snapshot lookup + `[p1, p99]` bounds + re-score):** p50 `58.40 ms` | **p95 `132.57 ms`** | p99 `272.42 ms` | mean `80.18 ms`
+    - *Note:* `/explain` and `/whatif` container latencies are higher than local-process numbers because DuckDB reads `feature_snapshot.parquet` over Docker Desktop's Windows-to-WSL2 bind mount on each call. Caching the weekly snapshot in memory (or on container-local tmpfs) is a clear Phase 7 optimization candidate.
 
 ---
 

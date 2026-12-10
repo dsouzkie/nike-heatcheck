@@ -1,6 +1,7 @@
 package com.heatcheck.adapters.config;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import javax.crypto.SecretKey;
@@ -8,6 +9,7 @@ import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -43,8 +45,26 @@ public class SecurityConfig {
         .build();
   }
 
+  public static final String DEV_DEFAULT_JWT_SECRET =
+      "dev-only-change-me-32-chars-minimum-secret-key";
+
+  public static void validateJwtSecret(String secret, String[] activeProfiles) {
+    boolean isDevOrTest =
+        activeProfiles.length == 0
+            || Arrays.stream(activeProfiles)
+                .anyMatch(p -> p.equalsIgnoreCase("dev") || p.equalsIgnoreCase("test"));
+    if (secret == null || secret.isBlank() || secret.length() < 32) {
+      throw new IllegalStateException("JWT_SECRET must be at least 32 characters");
+    }
+    if (!isDevOrTest && DEV_DEFAULT_JWT_SECRET.equals(secret)) {
+      throw new IllegalStateException(
+          "Default dev JWT_SECRET is forbidden outside dev/test profiles");
+    }
+  }
+
   @Bean
-  JwtDecoder jwtDecoder(@Value("${heatcheck.jwt.secret}") String secret) {
+  JwtDecoder jwtDecoder(@Value("${heatcheck.jwt.secret}") String secret, Environment environment) {
+    validateJwtSecret(secret, environment.getActiveProfiles());
     SecretKey key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
     return NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
   }

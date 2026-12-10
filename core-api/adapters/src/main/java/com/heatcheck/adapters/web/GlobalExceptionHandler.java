@@ -50,6 +50,12 @@ public class GlobalExceptionHandler {
         .body(pd);
   }
 
+  @ExceptionHandler(PayloadTooLargeException.class)
+  public ResponseEntity<ProblemDetail> handlePayloadTooLarge(PayloadTooLargeException ex) {
+    return problem(
+        HttpStatus.PAYLOAD_TOO_LARGE, "payload-too-large", "Payload Too Large", ex.getMessage());
+  }
+
   @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class})
   public ResponseEntity<ProblemDetail> handleBadRequest(Exception ex) {
     return problem(HttpStatus.BAD_REQUEST, "bad-request", "Invalid Request", ex.getMessage());
