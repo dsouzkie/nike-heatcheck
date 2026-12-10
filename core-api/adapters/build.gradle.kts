@@ -38,5 +38,6 @@ tasks.test {
     systemProperty("exportOpenApi", System.getProperty("exportOpenApi", "false"))
     testLogging {
         showStandardStreams = true
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
