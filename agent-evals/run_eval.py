@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import subprocess
 import sys
 import time
@@ -27,7 +28,12 @@ from typing import Any
 import httpx
 import numpy as np
 
-from eval_metrics import evaluate_case_result, wilson_ci
+from eval_metrics import (
+    aggregate_case_level,
+    evaluate_case_result,
+    wilson_ci,
+    write_hand_label_csv,
+)
 
 
 def mint_dev_jwt(secret: str, sub: str = "eval-planner", role: str = "PLANNER") -> str:
@@ -109,15 +115,61 @@ def call_agent_sse(
             sleep_fn(initial_backoff_s * (2.0 ** (attempt - 1)))
 
 
-def compute_prompt_version_hash(
+_JAVA_LINE_COMMENT = re.compile(r"//[^\n]*")
+_JAVA_BLOCK_COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
+_SYSTEM_PROMPT_RE = re.compile(r'SYSTEM_PROMPT\s*=\s*"""(.*?)""";', re.DOTALL)
+_TOOL_DEFS_RE = re.compile(
+    r"public\s+List<LlmClient\.ToolDefinition>\s+toolDefinitions\(\)\s*\{(.*?)\n  \}",
+    re.DOTALL,
+)
+
+
+def compute_prompt_config_hash(
+    model: str,
+    temperature: float = 0.0,
     orchestrator_path: Path = Path(
         "core-api/application/src/main/java/com/heatcheck/application/agent/AgentOrchestrator.java"
     ),
+    tool_executor_path: Path = Path(
+        "core-api/application/src/main/java/com/heatcheck/application/agent/AgentToolExecutor.java"
+    ),
 ) -> str:
-    """Stable SHA-256 hash of AgentOrchestrator.java (captures SYSTEM_PROMPT & footer logic)."""
+    """Canonical SHA-256 hash of system prompt + tool schemas/descriptions + model + temperature.
+
+    Matches RecordReplayLlmClient's canonical JSON hashing scheme and ignores unrelated Java
+    comments or code outside SYSTEM_PROMPT and toolDefinitions().
+    """
+    sys_prompt = ""
     if orchestrator_path.is_file():
-        return hashlib.sha256(orchestrator_path.read_bytes()).hexdigest()[:16]
-    return "unknown"
+        src = orchestrator_path.read_text(encoding="utf-8")
+        m = _SYSTEM_PROMPT_RE.search(src)
+        sys_prompt = m.group(1).strip() if m else ""
+
+    tools_block = ""
+    if tool_executor_path.is_file():
+        tsrc = tool_executor_path.read_text(encoding="utf-8")
+        tm = _TOOL_DEFS_RE.search(tsrc)
+        raw_tools = tm.group(1) if tm else ""
+        no_comments = _JAVA_LINE_COMMENT.sub("", _JAVA_BLOCK_COMMENT.sub("", raw_tools))
+        tools_block = " ".join(no_comments.split())
+
+    canonical = json.dumps(
+        {
+            "model": model,
+            "temperature": float(temperature),
+            "systemPrompt": sys_prompt,
+            "tools": tools_block,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def compute_file_hash(path: Path) -> str:
+    if path.is_file():
+        return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
+    return "missing"
 
 
 def _git_sha() -> str:
@@ -174,7 +226,10 @@ def run_eval(
     token = mint_dev_jwt(jwt_secret)
 
     # Load prior checkpoint rows when --resume is enabled (keyed by prompt_version_hash)
-    resolved_prompt_hash = prompt_version_hash or compute_prompt_version_hash()
+    resolved_prompt_hash = prompt_version_hash or compute_prompt_config_hash(
+        model=configured_model, temperature=0.0
+    )
+    criteria_hash = compute_file_hash(Path("docs/agent-eval-criteria.md"))
     results: list[dict[str, Any]] = []
     completed_keys: set[tuple[str, int]] = set()
     pinned_returned_model: str | None = None
@@ -260,6 +315,8 @@ def run_eval(
     n_ver = sum(1 for r in results if r["verified"])
     n_claims = sum(1 for r in results if r["claims_ok"])
     n_regen = sum(1 for r in results if r["regenerated"])
+    n_infra = sum(1 for r in results if r.get("infra_error", False))
+    infra_rate = (n_infra / n_total) if n_total else 0.0
     latencies_ms = [float(r["latency_ms"]) for r in results]
     lat_arr = (
         np.asarray(latencies_ms, dtype=float) if latencies_ms else np.asarray([0.0])
@@ -270,6 +327,7 @@ def run_eval(
         "configured_model": configured_model,
         "returned_model_id": pinned_returned_model or "unknown",
         "prompt_version_hash": resolved_prompt_hash,
+        "criteria_file_hash": criteria_hash,
         "cost_label": "estimated / free tier",
         "free_tier_caveat": (
             f"Results are for free-tier model {provider}/{pinned_returned_model or configured_model}, "
@@ -278,10 +336,13 @@ def run_eval(
         "run_type": "replay_regression_check"
         if mode == "replay"
         else "live_quality_eval",
+        "run_valid": infra_rate <= 0.10,
+        "infra_error_rate": round(infra_rate, 4),
         "split": split,
         "mode": mode,
         "n_trials_per_case": n_trials,
         "n_evaluations": n_total,
+        "case_level": aggregate_case_level(results, n_trials),
         "overall_pass": {
             "count": n_pass,
             "total": n_total,
@@ -359,6 +420,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.out_json is not None:
         args.out_json.parent.mkdir(parents=True, exist_ok=True)
         args.out_json.write_text(rendered + "\n", encoding="utf-8")
+        write_hand_label_csv(
+            summary["results"], args.out_json.with_suffix(".hand_label.csv")
+        )
     print(rendered)
     return 0
 

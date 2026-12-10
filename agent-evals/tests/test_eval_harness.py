@@ -12,12 +12,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from eval_metrics import (
+    aggregate_case_level,
     check_claim_in_same_sentence,
     check_delta_sign,
+    compute_verifier_rates_from_csv,
     evaluate_case_result,
     wilson_ci,
+    write_hand_label_csv,
 )
-from run_eval import call_agent_sse, run_eval
+from run_eval import call_agent_sse, compute_prompt_config_hash, run_eval
 
 
 def test_golden_set_has_seven_categories_and_at_least_four_test_cases_each() -> None:
@@ -301,3 +304,108 @@ def test_call_agent_sse_retries_on_429_and_503_with_backoff() -> None:
     assert sleeps == [2.0, 1.0]
     assert tools == []
     assert final_ev["returnedModelId"] == "gemini-2.5-flash"
+
+
+def test_prompt_config_hash_ignores_unrelated_comments_and_detects_tool_description_change(
+    tmp_path: Path,
+) -> None:
+    orig_orch = Path(
+        "core-api/application/src/main/java/com/heatcheck/application/agent/AgentOrchestrator.java"
+    ).read_text(encoding="utf-8")
+    orig_tools = Path(
+        "core-api/application/src/main/java/com/heatcheck/application/agent/AgentToolExecutor.java"
+    ).read_text(encoding="utf-8")
+
+    p_orch_1 = tmp_path / "Orch1.java"
+    p_orch_2 = tmp_path / "Orch2.java"
+    p_tools_1 = tmp_path / "Tools1.java"
+    p_tools_2 = tmp_path / "Tools2.java"
+
+    p_orch_1.write_text(orig_orch, encoding="utf-8")
+    # Edit an unrelated comment outside SYSTEM_PROMPT
+    p_orch_2.write_text(
+        "// Unrelated header comment edited\n" + orig_orch, encoding="utf-8"
+    )
+    p_tools_1.write_text(orig_tools, encoding="utf-8")
+    # Change a tool description string
+    p_tools_2.write_text(
+        orig_tools.replace(
+            "Explain why a product family is flagged for a week using SHAP log-odds reasons.",
+            "Explain why a product family is flagged (updated description).",
+        ),
+        encoding="utf-8",
+    )
+
+    h1 = compute_prompt_config_hash("gemini-2.5-flash", 0.0, p_orch_1, p_tools_1)
+    h_comment = compute_prompt_config_hash("gemini-2.5-flash", 0.0, p_orch_2, p_tools_1)
+    h_tool_changed = compute_prompt_config_hash(
+        "gemini-2.5-flash", 0.0, p_orch_1, p_tools_2
+    )
+    h_model_changed = compute_prompt_config_hash(
+        "llama-3.3-70b", 0.0, p_orch_1, p_tools_1
+    )
+
+    assert h1 == h_comment, (
+        "Editing an unrelated comment must NOT change prompt_config_hash"
+    )
+    assert h1 != h_tool_changed, (
+        "Changing a tool description MUST change prompt_config_hash"
+    )
+    assert h1 != h_model_changed, (
+        "Changing configured model MUST change prompt_config_hash"
+    )
+
+
+def test_case_level_aggregation_and_hand_label_verifier_rates(tmp_path: Path) -> None:
+    rows = [
+        {
+            "case_id": "c1",
+            "trial": 1,
+            "category": "exp",
+            "passed": True,
+            "tool_ok": True,
+            "claims_ok": True,
+            "verified": True,
+            "answer": "ok1",
+        },
+        {
+            "case_id": "c1",
+            "trial": 2,
+            "category": "exp",
+            "passed": True,
+            "tool_ok": True,
+            "claims_ok": True,
+            "verified": False,
+            "answer": "ok2",
+        },
+        {
+            "case_id": "c1",
+            "trial": 3,
+            "category": "exp",
+            "passed": False,
+            "tool_ok": True,
+            "claims_ok": False,
+            "verified": True,
+            "answer": "bad3",
+        },
+    ]
+    agg = aggregate_case_level(rows, n_trials=3)
+    assert agg["case_overall_pass"]["count"] == 1
+    assert agg["pass_at_k"]["count"] == 1
+    assert agg["consistency_rate"] == 0.0
+
+    csv_path = tmp_path / "labels.csv"
+    write_hand_label_csv(rows, csv_path)
+    # Simulate owner hand-labelling: row 1 correct, row 2 correct (verifier FP!), row 3 wrong (verifier FN!)
+    lines = csv_path.read_text(encoding="utf-8").splitlines()
+    labeled = [
+        lines[0],
+        lines[1] + "true",
+        lines[2] + "true",
+        lines[3] + "false",
+    ]
+    csv_path.write_text("\n".join(labeled) + "\n", encoding="utf-8")
+    rates = compute_verifier_rates_from_csv(csv_path)
+    assert rates["verifier_false_positives"] == 1
+    assert rates["verifier_false_positive_rate"] == 0.5
+    assert rates["verifier_false_negative_count"] == 1

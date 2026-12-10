@@ -224,7 +224,7 @@ public class AgentToolExecutor {
     List<Map<String, Object>> items = new ArrayList<>();
     for (ScoreStorePort.WatchlistRow row : page.items()) {
       grounding.addFamilyId(row.familyId().value());
-      grounding.addBare(row.rank());
+      grounding.addRank(row.rank());
       grounding.addBare(row.rawScore());
       grounding.addFraction(row.calibratedProb());
 
@@ -403,7 +403,7 @@ public class AgentToolExecutor {
               .orElseThrow(
                   () -> new NotFoundException("No score for " + fid.value() + " at " + week));
       grounding.addFamilyId(fid.value());
-      grounding.addBare(match.rank());
+      grounding.addRank(match.rank());
       grounding.addBare(match.rawScore());
       grounding.addFraction(match.calibratedProb());
 

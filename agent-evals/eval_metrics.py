@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import csv
 import math
 import re
+from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s+|\n+")
@@ -120,4 +123,132 @@ def evaluate_case_result(
         "regenerated": iterations > (len(called_tools) + 1),
         "estimated_cost_usd": float(final_event.get("estimatedCostUsd", 0.0)),
         "returned_model_id": str(final_event.get("returnedModelId", "unknown")),
+        "answer": answer,
+        "infra_error": False,
+    }
+
+
+def aggregate_case_level(
+    results: list[dict[str, Any]], n_trials: int
+) -> dict[str, Any]:
+    """Computes case-level pass (>=2 of 3 trials, or >=1 if n_trials==1), pass@k, and consistency."""
+    by_case: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for r in results:
+        by_case[str(r["case_id"])].append(r)
+
+    n_cases = len(by_case)
+    majority = 2 if n_trials >= 3 else 1
+    case_pass = 0
+    case_tool = 0
+    case_claims = 0
+    pass_at_k = 0
+    consistent = 0
+
+    for trials in by_case.values():
+        p_cnt = sum(1 for t in trials if t.get("passed"))
+        t_cnt = sum(1 for t in trials if t.get("tool_ok"))
+        c_cnt = sum(1 for t in trials if t.get("claims_ok"))
+        if p_cnt >= majority:
+            case_pass += 1
+        if t_cnt >= majority:
+            case_tool += 1
+        if c_cnt >= majority:
+            case_claims += 1
+        if p_cnt >= 1:
+            pass_at_k += 1
+        if p_cnt == 0 or p_cnt == len(trials):
+            consistent += 1
+
+    return {
+        "n_cases": n_cases,
+        "majority_rule": f">={majority}/{n_trials}",
+        "case_overall_pass": {
+            "count": case_pass,
+            "total": n_cases,
+            "wilson_95": wilson_ci(case_pass, n_cases),
+        },
+        "case_tool_ok": {
+            "count": case_tool,
+            "total": n_cases,
+            "wilson_95": wilson_ci(case_tool, n_cases),
+        },
+        "case_claims_ok": {
+            "count": case_claims,
+            "total": n_cases,
+            "wilson_95": wilson_ci(case_claims, n_cases),
+        },
+        "pass_at_k": {
+            "count": pass_at_k,
+            "total": n_cases,
+            "wilson_95": wilson_ci(pass_at_k, n_cases),
+        },
+        "consistency_rate": round(consistent / n_cases, 4) if n_cases else 0.0,
+    }
+
+
+def write_hand_label_csv(results: list[dict[str, Any]], csv_path: Path) -> None:
+    """Exports answers with a blank 'correct' column for owner hand-labelling."""
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
+    fieldnames = [
+        "case_id",
+        "trial",
+        "category",
+        "called_tools",
+        "verified",
+        "infra_error",
+        "answer",
+        "correct",
+    ]
+    with csv_path.open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for r in results:
+            writer.writerow(
+                {
+                    "case_id": r["case_id"],
+                    "trial": r.get("trial", 1),
+                    "category": r["category"],
+                    "called_tools": ",".join(r.get("called_tools", [])),
+                    "verified": r.get("verified", False),
+                    "infra_error": r.get("infra_error", False),
+                    "answer": str(r.get("answer", "")).replace("\n", " "),
+                    "correct": "",
+                }
+            )
+
+
+def compute_verifier_rates_from_csv(csv_path: Path) -> dict[str, Any]:
+    """Computes verifier FP rate on hand-labelled correct answers and FN count on wrong answers."""
+    correct_total = 0
+    verifier_fp = 0
+    wrong_total = 0
+    verifier_fn = 0
+    with csv_path.open("r", newline="", encoding="utf-8") as f:
+        for row in csv.DictReader(f):
+            label = row.get("correct", "").strip().lower()
+            if label not in ("true", "false", "1", "0", "yes", "no"):
+                continue
+            is_correct = label in ("true", "1", "yes")
+            is_verified = row.get("verified", "").strip().lower() in (
+                "true",
+                "1",
+                "yes",
+            )
+            if is_correct:
+                correct_total += 1
+                if not is_verified:
+                    verifier_fp += 1
+            else:
+                wrong_total += 1
+                if is_verified:
+                    verifier_fn += 1
+    return {
+        "hand_labelled_correct": correct_total,
+        "hand_labelled_wrong": wrong_total,
+        "verifier_false_positives": verifier_fp,
+        "verifier_false_positive_rate": (
+            round(verifier_fp / correct_total, 4) if correct_total else 0.0
+        ),
+        "verifier_false_positive_wilson_95": wilson_ci(verifier_fp, correct_total),
+        "verifier_false_negative_count": verifier_fn,
     }

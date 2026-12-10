@@ -107,4 +107,28 @@ class NumericGroundingVerifierTest {
     assertTrue(NumericGroundingVerifier.extractFamilyIds(null).isEmpty());
     assertTrue(NumericGroundingVerifier.extractUserPercents(null).isEmpty());
   }
+
+  @Test
+  void ordinalsGroundOnlyAgainstRankFieldsAndNeverBareCounts() {
+    NumericGroundingVerifier.GroundingContext ctx =
+        NumericGroundingVerifier.GroundingContext.builder()
+            .addFamilyId("0828047")
+            .addRank(2)
+            .addBare(3.0) // bare count = 3 (NOT a rank!)
+            .addListLength(3) // 3 reasons (NOT a rank!)
+            .build();
+
+    // Correct ordinal ("2nd" when rank=2) -> PASS
+    assertTrue(verifier.verify("Family 0828047 is 2nd highest risk.", ctx).verified());
+
+    // Wrong ordinal ("5th" when rank=2) -> FLAGGED
+    var wrongOrd = verifier.verify("Family 0828047 is 5th highest risk.", ctx);
+    assertFalse(wrongOrd.verified());
+    assertTrue(wrongOrd.unverifiedNumbers().contains("5th"));
+
+    // Ordinal ("3rd") must NOT match bare=3.0 or listLengthCounts=3 -> FLAGGED
+    var bareCollision = verifier.verify("Family 0828047 is 3rd on the watchlist.", ctx);
+    assertFalse(bareCollision.verified());
+    assertTrue(bareCollision.unverifiedNumbers().contains("3rd"));
+  }
 }

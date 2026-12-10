@@ -51,6 +51,8 @@ public class NumericGroundingVerifier {
   private static final Pattern PERCENT_WORD = Pattern.compile("(?i)\\s+percent\\b");
   private static final Pattern NUMBER_TOKEN =
       Pattern.compile("(?<![A-Za-z0-9_])([+-]?\\d+(?:\\.\\d+)?)(%)?(?![A-Za-z0-9_])");
+  private static final Pattern ORDINAL_TOKEN =
+      Pattern.compile("(?i)(?<![A-Za-z0-9_])(\\d+)(?:st|nd|rd|th)(?![A-Za-z0-9_])");
   private static final Pattern COUNT_NOUN_ADJACENT =
       Pattern.compile(
           "(?i)(?<![A-Za-z0-9_.-])(\\d+)\\s+(?:(?:key|top|main|flagged|product|shap|matched|returned)\\s+){0,2}"
@@ -148,8 +150,22 @@ public class NumericGroundingVerifier {
       text = sb.toString();
     }
 
-    // 3. Extract and match numeric claims with strict percent vs. bare separation
+    // 3. Extract ordinals (1st/2nd/3rd/4th...) as rank claims grounded ONLY against rankValues
     List<String> unverifiedNumbers = new ArrayList<>();
+    Matcher ordMatcher = ORDINAL_TOKEN.matcher(text);
+    StringBuilder afterOrdinals = new StringBuilder();
+    while (ordMatcher.find()) {
+      String ordToken = ordMatcher.group(0);
+      int ordNum = Integer.parseInt(ordMatcher.group(1));
+      if (!ctx.rankValues().contains(ordNum) && !unverifiedNumbers.contains(ordToken)) {
+        unverifiedNumbers.add(ordToken);
+      }
+      ordMatcher.appendReplacement(afterOrdinals, " ");
+    }
+    ordMatcher.appendTail(afterOrdinals);
+    text = afterOrdinals.toString();
+
+    // 4. Extract and match numeric claims with strict percent vs. bare separation
     Matcher m = NUMBER_TOKEN.matcher(text);
     while (m.find()) {
       String rawNum = m.group(1);
@@ -251,6 +267,7 @@ public class NumericGroundingVerifier {
   public record GroundingContext(
       Set<Double> fractionValues,
       Set<Double> bareValues,
+      Set<Integer> rankValues,
       Set<Integer> listLengthCounts,
       Set<Double> userPercentValues,
       Set<String> allowedFamilyIds,
@@ -263,6 +280,7 @@ public class NumericGroundingVerifier {
     public static final class Builder {
       private final Set<Double> fractionValues = new HashSet<>();
       private final Set<Double> bareValues = new HashSet<>();
+      private final Set<Integer> rankValues = new HashSet<>();
       private final Set<Integer> listLengthCounts = new HashSet<>();
       private final Set<Double> userPercentValues = new HashSet<>();
       private final Set<String> allowedFamilyIds = new HashSet<>();
@@ -277,6 +295,12 @@ public class NumericGroundingVerifier {
 
       public Builder addBare(double v) {
         bareValues.add(v);
+        return this;
+      }
+
+      public Builder addRank(int rank) {
+        rankValues.add(rank);
+        bareValues.add((double) rank);
         return this;
       }
 
@@ -308,6 +332,7 @@ public class NumericGroundingVerifier {
         return new GroundingContext(
             Set.copyOf(fractionValues),
             Set.copyOf(bareValues),
+            Set.copyOf(rankValues),
             Set.copyOf(listLengthCounts),
             Set.copyOf(userPercentValues),
             Set.copyOf(allowedFamilyIds),
