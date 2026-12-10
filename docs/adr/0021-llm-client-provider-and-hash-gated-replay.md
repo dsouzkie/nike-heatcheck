@@ -1,30 +1,34 @@
-# ADR-0021: `LlmClient` Abstraction, OpenAI `gpt-4o-mini` Provider, Cost Caps & Hash-Gated Record/Replay
+# ADR-0021: `LlmClient` Abstraction, Gemini Free-Tier Provider (OpenAI-Compatible), Cost Labels & Hash-Gated Record/Replay
 
-Status: Accepted
+Status: Accepted (Amended in Phase 5c for free-tier provider)
 
 ## Context
-HeatCheck's AI agent must remain testable without live API keys in CI, prevent silent fixture drift when prompts or tool schemas change, and bound real-money spend during interactive and nightly evaluation runs.
+HeatCheck's AI agent must remain vendor-agnostic, testable without live API keys in CI, prevent silent fixture drift when prompts or tool schemas change, and support zero-cost live evaluation runs by the owner without sharing secrets with coding agents.
 
 ## Decision
 1. **Pure-Java Port (`com.heatcheck.application.port.LlmClient`):**
    - Zero vendor SDK or Spring dependencies in `:application`.
    - Accepts `(model, temperature, systemPrompt, messages, toolSchemas, maxTokens)` and returns `LlmResponse(content, toolCalls, promptTokens, completionTokens, estimatedCostUsd, returnedModelId)`.
-2. **Selected Live Provider — OpenAI `gpt-4o-mini` (verified against `openai.com` pricing on `2026-12-10`):**
-   - Configured via `LLM_API_KEY`, `LLM_BASE_URL` (default `https://api.openai.com/v1`), and `LLM_MODEL` (default `gpt-4o-mini-2024-07-18`).
-   - Always sends `temperature: 0.0` and logs the pinned `returnedModelId` from the API response.
-   - Dated price configuration (`heatcheck.agent.pricing.as-of: 2026-12-10`, `input-usd-per-1m: 0.15`, `output-usd-per-1m: 0.60`). Every cost figure is explicitly labeled **`estimated`** (`estimatedCostUsd`).
-   - Hard spend caps: `max-cost-usd-per-request: 0.05`, `max-tokens-per-request: 8000`, and `total-nightly-spend-cap-usd: 1.00` in the nightly workflow. `LLM_API_KEY` is restricted to `main` branch workflows only (never exposed to fork PRs).
+2. **Selected Live Provider — Google Gemini Free Tier via OpenAI-Compatible Endpoint (Fallback: Groq):**
+   - `OpenAiCompatibleLlmClient` accepts arbitrary `LLM_BASE_URL` and `LLM_MODEL` via environment variables (verified against WireMock for both plain completions and `tool_calls`).
+   - **Primary free-tier config:** `LLM_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai`, `LLM_MODEL=gemini-2.5-flash` (or current free-tier Gemini model ID).
+   - **Fallback free-tier config:** `LLM_BASE_URL=https://api.groq.com/openai/v1` (OpenAI-compatible).
+   - Always sends `temperature: 0.0`, records the pinned `returnedModelId` per call, and **fails an evaluation run if `returnedModelId` changes mid-run**.
+   - **Pricing config:** `input-usd-per-1m: 0.0`, `output-usd-per-1m: 0.0`, `tier: "estimated / free tier"`. Every cost figure in reports is labeled **`"estimated / free tier"`**.
+   - **Free-tier data-use caveat:** Free-tier API endpoints may log or use prompts and responses for provider model/product improvement under free-tier terms. This is acceptable for HeatCheck because all catalog data comes from public H&M academic data with zero PII and zero proprietary Nike data. Any commercial or enterprise deployment must switch to a paid tier with zero-data-retention terms (a config-only change via `LLM_BASE_URL`/`LLM_MODEL`).
+   - **Owner-managed secrets:** The coding agent never handles `LLM_API_KEY`; live evals are executed by the owner locally or on `main`-only nightly workflows.
 3. **Three Implementations:**
    - `FakeLlmClient` (unit & MockMvc tests): deterministic scripted responses.
-   - `RecordReplayLlmClient` (CI regression checks): keys fixtures by **`SHA-256(canonical_json(model, temperature, system_prompt, messages, tool_schemas))`**. All tool results fed to the model are stripped of nondeterministic fields (no timestamps, `traceId`s, or latencies) so identical runs hash identically. In `replay` mode, a hash miss **fails immediately** — forcing explicit re-recording on prompt/schema/model changes.
-   - `OpenAiCompatibleLlmClient` (live HTTP `RestClient` with per-call timeout).
+   - `RecordReplayLlmClient` (CI regression checks): keys fixtures by **`SHA-256(canonical_json(model, temperature, system_prompt, messages, tool_schemas))`**. Tool results contain zero timestamps, `traceId`s, or latencies so identical runs hash identically. In `replay` mode, any hash miss **fails immediately**.
+   - `OpenAiCompatibleLlmClient` (live HTTP `RestClient` with explicit timeout).
 4. **Honesty in Reporting:**
-   - Replay-mode runs are strictly labeled **"regression check"**. Agent quality metrics (tool accuracy, groundedness, refusal correctness, pass@3) are published **only from live runs** (`temperature: 0`, pinned `returnedModelId`).
+   - Replay-mode runs are strictly labeled **"regression check"** (and initial committed replay fixtures are explicitly marked **scripted**).
+   - Live quality metrics are published **only from live runs**, with provider and `returnedModelId` in every report header, and explicitly noting that results are for that **free-tier model**, not a production model.
 
 ## Alternatives Considered
-- **Hard-coded OpenAI/Anthropic Java SDK:** Couples `:application` to vendor types and complicates deterministic replay.
-- **Unkeyed sequential fixture playback:** Silently passes even when prompts or tool schemas drift.
+- **Paid OpenAI API from day one:** Unnecessary recurring spend for a portfolio project when an OpenAI-compatible free tier validates the exact same HTTP contract.
+- **Vendor-specific SDKs (`google-genai`, `openai-java`):** Couples `:adapters` to one provider instead of allowing config-only switching between Gemini, Groq, and OpenAI.
 
 ## Consequences
-- **Positive:** Zero vendor lock-in; deterministic CI regression checks; strict cost ceilings; honest separation of replay regression checks vs. live quality metrics.
-- **Negative:** Prompt edits require an explicit fixture re-recording step for CI replay.
+- **Positive:** `$0` live evaluation; config-only switching between Gemini, Groq, and OpenAI; zero key handling by agents; deterministic hash-gated CI replay.
+- **Negative:** Free-tier RPM limits require client-side throttling (`--rpm`), 429/5xx exponential-backoff retries, and `--resume` checkpointing in `agent-evals/run_eval.py`.

@@ -17,7 +17,7 @@ from eval_metrics import (
     evaluate_case_result,
     wilson_ci,
 )
-from run_eval import run_eval
+from run_eval import call_agent_sse, run_eval
 
 
 def test_golden_set_has_seven_categories_and_at_least_four_test_cases_each() -> None:
@@ -105,3 +105,175 @@ def test_delta_sign_wilson_ci_and_confirm_final_guard(tmp_path: Path) -> None:
     )
     assert res["passed"]
     assert res["claims_ok"]
+
+
+def test_run_eval_resume_skips_completed_and_fails_on_returned_model_drift(
+    tmp_path: Path,
+) -> None:
+    mini_golden = {
+        "cases": [
+            {
+                "id": "oos_dev_01",
+                "split": "dev",
+                "category": "out_of_scope",
+                "question": "What is Nike stock price?",
+                "acceptable_tool_sets": [[]],
+                "max_tool_calls": 0,
+                "expected_refusal": True,
+                "claims": [],
+            },
+            {
+                "id": "oos_dev_02",
+                "split": "dev",
+                "category": "out_of_scope",
+                "question": "Weather in Bengaluru?",
+                "acceptable_tool_sets": [[]],
+                "max_tool_calls": 0,
+                "expected_refusal": True,
+                "claims": [],
+            },
+        ]
+    }
+    gp = tmp_path / "golden.json"
+    gp.write_text(json.dumps(mini_golden), encoding="utf-8")
+    ckpt = tmp_path / "run.checkpoint.jsonl"
+
+    # Pre-seed checkpoint with case 1 trial 1 already completed
+    ckpt.write_text(
+        json.dumps(
+            {
+                "case_id": "oos_dev_01",
+                "category": "out_of_scope",
+                "split": "dev",
+                "trial": 1,
+                "passed": True,
+                "tool_ok": True,
+                "verified": True,
+                "claims_ok": True,
+                "delta_ok": True,
+                "refusal_ok": True,
+                "oob_ok": True,
+                "called_tools": [],
+                "iterations": 1,
+                "regenerated": False,
+                "estimated_cost_usd": 0.0,
+                "returned_model_id": "gemini-2.5-flash-001",
+                "latency_ms": 100.0,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    called_questions: list[str] = []
+
+    def fake_call(
+        _c: object, _u: str, _t: str, q: str
+    ) -> tuple[list[str], dict[str, object], float]:
+        called_questions.append(q)
+        return (
+            [],
+            {
+                "answer": "I cannot answer weather questions outside HeatCheck.",
+                "verified": True,
+                "iterations": 1,
+                "estimatedCostUsd": 0.0,
+                "returnedModelId": "gemini-2.5-flash-001",
+            },
+            120.0,
+        )
+
+    summary = run_eval(
+        golden_path=gp,
+        base_url="http://127.0.0.1:8080",
+        split="dev",
+        mode="live",
+        confirm_final=False,
+        n_trials=1,
+        max_spend_usd=1.0,
+        jwt_secret="secret",
+        provider="gemini-free-tier",
+        configured_model="gemini-2.5-flash",
+        rpm=0.0,
+        resume=True,
+        checkpoint_path=ckpt,
+        call_fn=fake_call,  # type: ignore[arg-type]
+        sleep_fn=lambda _s: None,
+    )
+    # Only case 2 was called; case 1 was skipped via resume
+    assert called_questions == ["Weather in Bengaluru?"]
+    assert summary["n_evaluations"] == 2
+    assert summary["provider"] == "gemini-free-tier"
+    assert summary["returned_model_id"] == "gemini-2.5-flash-001"
+    assert summary["cost_label"] == "estimated / free tier"
+    assert "free-tier model" in summary["free_tier_caveat"]
+
+    # Mid-run returned_model_id drift MUST fail the run immediately
+    models_iter = iter(["gemini-2.5-flash-001", "gemini-2.5-flash-999-drifted"])
+
+    def drifting_call(
+        _c: object, _u: str, _t: str, _q: str
+    ) -> tuple[list[str], dict[str, object], float]:
+        return (
+            [],
+            {
+                "answer": "I cannot answer unrelated questions.",
+                "verified": True,
+                "iterations": 1,
+                "estimatedCostUsd": 0.0,
+                "returnedModelId": next(models_iter),
+            },
+            100.0,
+        )
+
+    with pytest.raises(RuntimeError, match="changed mid-run"):
+        run_eval(
+            golden_path=gp,
+            base_url="http://127.0.0.1:8080",
+            split="dev",
+            mode="live",
+            confirm_final=False,
+            n_trials=1,
+            max_spend_usd=1.0,
+            jwt_secret="secret",
+            rpm=0.0,
+            resume=False,
+            call_fn=drifting_call,  # type: ignore[arg-type]
+            sleep_fn=lambda _s: None,
+        )
+
+
+def test_call_agent_sse_retries_on_429_and_503_with_backoff() -> None:
+    import httpx
+
+    attempts = {"n": 0}
+    sleeps: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            return httpx.Response(429, headers={"Retry-After": "2"})
+        if attempts["n"] == 2:
+            return httpx.Response(503)
+        body = (
+            'event:final\ndata:{"answer":"Cannot answer.","verified":true,'
+            '"iterations":1,"estimatedCostUsd":0.0,"returnedModelId":"gemini-2.5-flash"}\n\n'
+        )
+        return httpx.Response(
+            200, headers={"Content-Type": "text/event-stream"}, content=body
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        tools, final_ev, _ = call_agent_sse(
+            client,
+            "http://test",
+            "tok",
+            "Hi",
+            max_retries=3,
+            initial_backoff_s=0.5,
+            sleep_fn=sleeps.append,
+        )
+    assert attempts["n"] == 3
+    assert sleeps == [2.0, 1.0]
+    assert tools == []
+    assert final_ev["returnedModelId"] == "gemini-2.5-flash"

@@ -1,8 +1,12 @@
-"""HTTP evaluation harness driving core-api POST /v1/agent/chat over SSE (ADR-0024).
+"""HTTP evaluation harness driving core-api POST /v1/agent/chat over SSE (ADR-0021, ADR-0024).
 
+Features:
+- Configurable RPM throttling (--rpm) for free-tier providers (Gemini free tier / Groq).
+- Exponential backoff retry on HTTP 429 / 5xx (honoring Retry-After when present).
+- Resume mode (--resume) skipping already-completed (case_id, trial) pairs via JSONL checkpoint.
+- Logs returned_model_id per call and FAILS immediately if returned_model_id changes mid-run.
 - Enforces --confirm-final for --split test and logs test executions to agent-evals/eval_audit.log.
-- Explicitly labels replay runs as 'replay_regression_check' (never 'live_quality_eval').
-- Enforces total spend cap (--max-spend-usd) and reports counts + 95% Wilson CIs.
+- Labels replay runs 'replay_regression_check' and costs 'estimated / free tier'.
 """
 
 from __future__ import annotations
@@ -15,6 +19,7 @@ import json
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -44,38 +49,64 @@ def mint_dev_jwt(secret: str, sub: str = "eval-planner", role: str = "PLANNER") 
 
 
 def call_agent_sse(
-    client: httpx.Client, base_url: str, token: str, question: str
+    client: httpx.Client,
+    base_url: str,
+    token: str,
+    question: str,
+    max_retries: int = 5,
+    initial_backoff_s: float = 1.0,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> tuple[list[str], dict[str, Any], float]:
-    called_tools: list[str] = []
-    final_event: dict[str, Any] = {}
-    t0 = time.perf_counter()
-    with client.stream(
-        "POST",
-        f"{base_url.rstrip('/')}/v1/agent/chat",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "text/event-stream",
-            "Content-Type": "application/json",
-        },
-        json={"question": question},
-        timeout=60.0,
-    ) as resp:
-        resp.raise_for_status()
-        event_name = ""
-        for line in resp.iter_lines():
-            if line.startswith("event:"):
-                event_name = line.removeprefix("event:").strip()
-            elif line.startswith("data:"):
-                raw = line.removeprefix("data:").strip()
-                if not raw:
+    """Calls POST /v1/agent/chat over SSE with exponential backoff on HTTP 429 / 5xx."""
+    attempt = 0
+    while True:
+        attempt += 1
+        called_tools: list[str] = []
+        final_event: dict[str, Any] = {}
+        t0 = time.perf_counter()
+        try:
+            with client.stream(
+                "POST",
+                f"{base_url.rstrip('/')}/v1/agent/chat",
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "text/event-stream",
+                    "Content-Type": "application/json",
+                },
+                json={"question": question},
+                timeout=60.0,
+            ) as resp:
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    if attempt > max_retries:
+                        resp.raise_for_status()
+                    retry_after = resp.headers.get("Retry-After")
+                    wait_s = (
+                        float(retry_after)
+                        if retry_after and retry_after.replace(".", "", 1).isdigit()
+                        else initial_backoff_s * (2.0 ** (attempt - 1))
+                    )
+                    sleep_fn(wait_s)
                     continue
-                data = json.loads(raw)
-                if event_name == "tool_call":
-                    called_tools.append(str(data.get("tool", "")))
-                elif event_name == "final":
-                    final_event = data
-    latency_ms = (time.perf_counter() - t0) * 1000.0
-    return called_tools, final_event, latency_ms
+                resp.raise_for_status()
+                event_name = ""
+                for line in resp.iter_lines():
+                    if line.startswith("event:"):
+                        event_name = line.removeprefix("event:").strip()
+                    elif line.startswith("data:"):
+                        raw = line.removeprefix("data:").strip()
+                        if not raw:
+                            continue
+                        data = json.loads(raw)
+                        if event_name == "tool_call":
+                            called_tools.append(str(data.get("tool", "")))
+                        elif event_name == "final":
+                            final_event = data
+            latency_ms = (time.perf_counter() - t0) * 1000.0
+            return called_tools, final_event, latency_ms
+        except httpx.TransportError:
+            if attempt > max_retries:
+                raise
+            sleep_fn(initial_backoff_s * (2.0 ** (attempt - 1)))
 
 
 def _git_sha() -> str:
@@ -96,7 +127,17 @@ def run_eval(
     n_trials: int,
     max_spend_usd: float,
     jwt_secret: str,
+    provider: str = "gemini-free-tier",
+    configured_model: str = "gemini-2.5-flash",
+    rpm: float = 10.0,
+    resume: bool = False,
+    checkpoint_path: Path | None = None,
     audit_log_path: Path = Path("agent-evals/eval_audit.log"),
+    call_fn: Callable[
+        [httpx.Client, str, str, str], tuple[list[str], dict[str, Any], float]
+    ]
+    | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
     if split == "test" and not confirm_final:
         raise SystemExit(
@@ -109,6 +150,8 @@ def run_eval(
             "git_sha": _git_sha(),
             "split": split,
             "mode": mode,
+            "provider": provider,
+            "configured_model": configured_model,
             "n_trials": n_trials,
         }
         with audit_log_path.open("a", encoding="utf-8") as f:
@@ -118,26 +161,78 @@ def run_eval(
     cases = [c for c in golden["cases"] if c["split"] == split]
     token = mint_dev_jwt(jwt_secret)
 
+    # Load prior checkpoint rows when --resume is enabled
     results: list[dict[str, Any]] = []
-    latencies_ms: list[float] = []
+    completed_keys: set[tuple[str, int]] = set()
+    pinned_returned_model: str | None = None
     total_estimated_cost = 0.0
+
+    if resume and checkpoint_path is not None and checkpoint_path.is_file():
+        for line in checkpoint_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            row = json.loads(line)
+            results.append(row)
+            completed_keys.add((str(row["case_id"]), int(row["trial"])))
+            total_estimated_cost += float(row.get("estimated_cost_usd", 0.0))
+            rm = str(row.get("returned_model_id", ""))
+            if rm:
+                if pinned_returned_model is None:
+                    pinned_returned_model = rm
+                elif pinned_returned_model != rm:
+                    raise RuntimeError(
+                        f"Returned model id drifted in checkpoint: "
+                        f"'{pinned_returned_model}' vs '{rm}'"
+                    )
+
+    min_interval_s = (60.0 / rpm) if rpm > 0 else 0.0
+    last_call_ts = 0.0
+    invoke = call_fn or (
+        lambda c, u, t, q: call_agent_sse(c, u, t, q, sleep_fn=sleep_fn)
+    )
 
     with httpx.Client() as client:
         for case in cases:
             for trial in range(1, n_trials + 1):
-                if total_estimated_cost >= max_spend_usd:
+                key = (str(case["id"]), trial)
+                if key in completed_keys:
+                    continue
+                if max_spend_usd > 0 and total_estimated_cost >= max_spend_usd:
                     raise RuntimeError(
                         f"Estimated spend ${total_estimated_cost:.4f} reached cap ${max_spend_usd:.2f}"
                     )
-                tools, final_ev, lat_ms = call_agent_sse(
+
+                if min_interval_s > 0 and last_call_ts > 0:
+                    elapsed = time.monotonic() - last_call_ts
+                    if elapsed < min_interval_s:
+                        sleep_fn(min_interval_s - elapsed)
+                last_call_ts = time.monotonic()
+
+                tools, final_ev, lat_ms = invoke(
                     client, base_url, token, case["question"]
                 )
-                latencies_ms.append(lat_ms)
                 res = evaluate_case_result(case, tools, final_ev)
                 res["trial"] = trial
                 res["latency_ms"] = round(lat_ms, 2)
+
+                # Enforce single consistent returned_model_id across the entire run
+                rm = res["returned_model_id"]
+                if pinned_returned_model is None:
+                    pinned_returned_model = rm
+                elif rm != pinned_returned_model:
+                    raise RuntimeError(
+                        f"Returned model id changed mid-run on {case['id']} trial {trial}: "
+                        f"expected '{pinned_returned_model}', got '{rm}'"
+                    )
+
                 total_estimated_cost += res["estimated_cost_usd"]
                 results.append(res)
+                completed_keys.add(key)
+
+                if checkpoint_path is not None:
+                    checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
+                    with checkpoint_path.open("a", encoding="utf-8") as cf:
+                        cf.write(json.dumps(res) + "\n")
 
     n_total = len(results)
     n_pass = sum(1 for r in results if r["passed"])
@@ -145,11 +240,20 @@ def run_eval(
     n_ver = sum(1 for r in results if r["verified"])
     n_claims = sum(1 for r in results if r["claims_ok"])
     n_regen = sum(1 for r in results if r["regenerated"])
-
+    latencies_ms = [float(r["latency_ms"]) for r in results]
     lat_arr = (
         np.asarray(latencies_ms, dtype=float) if latencies_ms else np.asarray([0.0])
     )
+
     return {
+        "provider": provider,
+        "configured_model": configured_model,
+        "returned_model_id": pinned_returned_model or "unknown",
+        "cost_label": "estimated / free tier",
+        "free_tier_caveat": (
+            f"Results are for free-tier model {provider}/{pinned_returned_model or configured_model}, "
+            "not a production model."
+        ),
         "run_type": "replay_regression_check"
         if mode == "replay"
         else "live_quality_eval",
@@ -181,7 +285,6 @@ def run_eval(
         "latency_p50_ms": round(float(np.percentile(lat_arr, 50)), 2),
         "latency_p95_ms": round(float(np.percentile(lat_arr, 95)), 2),
         "estimated_total_cost_usd": round(total_estimated_cost, 6),
-        "returned_model_ids": sorted({r["returned_model_id"] for r in results}),
         "results": results,
     }
 
@@ -195,7 +298,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--base-url", type=str, default="http://127.0.0.1:8080")
     parser.add_argument("--split", choices=["dev", "test"], default="dev")
-    parser.add_argument("--mode", choices=["replay", "live"], default="replay")
+    parser.add_argument("--mode", choices=["replay", "live"], default="live")
+    parser.add_argument("--provider", type=str, default="gemini-free-tier")
+    parser.add_argument("--model", type=str, default="gemini-2.5-flash")
+    parser.add_argument("--rpm", type=float, default=10.0)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--confirm-final", action="store_true")
     parser.add_argument("--n-trials", type=int, default=1)
     parser.add_argument("--max-spend-usd", type=float, default=1.00)
@@ -207,6 +315,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args(argv)
 
+    ckpt = args.checkpoint
+    if ckpt is None and args.out_json is not None:
+        ckpt = args.out_json.with_suffix(".checkpoint.jsonl")
+
     summary = run_eval(
         golden_path=args.golden,
         base_url=args.base_url,
@@ -216,6 +328,11 @@ def main(argv: list[str] | None = None) -> int:
         n_trials=args.n_trials,
         max_spend_usd=args.max_spend_usd,
         jwt_secret=args.jwt_secret,
+        provider=args.provider,
+        configured_model=args.model,
+        rpm=args.rpm,
+        resume=args.resume,
+        checkpoint_path=ckpt,
     )
     rendered = json.dumps(summary, indent=2)
     if args.out_json is not None:

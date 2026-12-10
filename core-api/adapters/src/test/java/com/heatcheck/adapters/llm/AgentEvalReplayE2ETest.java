@@ -73,6 +73,7 @@ class AgentEvalReplayE2ETest {
     r.add("heatcheck.kafka.enabled", () -> "false");
     r.add("heatcheck.ml-service.base-url", mlStub::baseUrl);
     r.add("heatcheck.agent.mode", () -> "replay");
+    r.add("heatcheck.agent.model", () -> "gpt-4o-mini-2024-07-18");
     r.add("heatcheck.agent.replay-dir", REPLAY_DIR::toString);
   }
 

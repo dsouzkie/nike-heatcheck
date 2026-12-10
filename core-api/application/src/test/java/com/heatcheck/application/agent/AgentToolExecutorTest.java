@@ -12,6 +12,7 @@ import com.heatcheck.application.port.MlServicePort;
 import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.application.service.HeatCheckApplicationService;
 import com.heatcheck.domain.InvalidSimulationException;
+import com.heatcheck.domain.MlServiceUnavailableException;
 import com.heatcheck.domain.ProductFamily;
 import com.heatcheck.domain.ProductFamilyId;
 import com.heatcheck.domain.WeeklyRiskScore;
@@ -112,5 +113,53 @@ class AgentToolExecutorTest {
             g);
     assertFalse(wifRes.ok());
     assertTrue(wifRes.deterministicPayloadJson().contains("OUT_OF_BOUNDS_422"));
+  }
+
+  @Test
+  void returnsStructuredErrorsOnMlOutageNotFoundInvalidArgsAndUnknownTool() {
+    ScoreStorePort store = mock(ScoreStorePort.class);
+    MlServicePort ml = mock(MlServicePort.class);
+    LocalDate week = LocalDate.of(2020, 5, 25);
+    when(store.findLatestScoredWeek()).thenReturn(Optional.of(week));
+    when(ml.whatIf(any(), any(), any()))
+        .thenThrow(new MlServiceUnavailableException("circuit open"));
+
+    HeatCheckApplicationService app =
+        new HeatCheckApplicationService(store, ml, () -> {}, Clock.systemUTC());
+    AgentToolExecutor exec = new AgentToolExecutor(app, store, ml);
+    var g = NumericGroundingVerifier.GroundingContext.builder();
+
+    // ML_SERVICE_UNAVAILABLE structured error
+    var outage =
+        exec.execute(
+            new LlmClient.ToolCall(
+                "1",
+                "run_whatif",
+                Map.of(
+                    "familyId",
+                    "0828047",
+                    "edits",
+                    List.of(Map.of("feature", "velocity_ratio", "mode", "set", "value", 1.0)))),
+            g);
+    assertFalse(outage.ok());
+    assertTrue(outage.deterministicPayloadJson().contains("ML_SERVICE_UNAVAILABLE"));
+
+    // NOT_FOUND_OR_INVALID on missing familyId
+    var missingArg = exec.execute(new LlmClient.ToolCall("2", "explain_flag", Map.of()), g);
+    assertFalse(missingArg.ok());
+    assertTrue(missingArg.deterministicPayloadJson().contains("NOT_FOUND_OR_INVALID"));
+
+    // NOT_FOUND_OR_INVALID on compare_families with < 2 IDs
+    var badCmp =
+        exec.execute(
+            new LlmClient.ToolCall("3", "compare_families", Map.of("ids", List.of("0828047"))), g);
+    assertFalse(badCmp.ok());
+    assertTrue(badCmp.deterministicPayloadJson().contains("NOT_FOUND_OR_INVALID"));
+
+    // UNKNOWN_TOOL rejected cleanly
+    var unknown = exec.execute(new LlmClient.ToolCall("4", "drop_database", Map.of()), g);
+    assertFalse(unknown.ok());
+    assertTrue(unknown.unknownTool());
+    assertTrue(unknown.deterministicPayloadJson().contains("UNKNOWN_TOOL"));
   }
 }

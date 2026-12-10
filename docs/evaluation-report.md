@@ -183,6 +183,16 @@ Executed in `NumericGroundingVerifierMutationTest` against real `week=2020-05-25
 
 **Before/After Hardening Note:** Before enforcing count-noun adjacency, `m11` (`"Family 0828047 is ranked 2."`) escaped detection (`29/30`) because `2` appeared in `listLengthCounts`. Requiring count-noun adjacency raised mutation detection to `32/32` (`100.0%`) with `0/20` (`0.0%`) false positives.
 
-### 6.3 HTTP Replay Regression Check vs. Live Quality Evaluation
+### 6.3 HTTP Replay Regression Check vs. Live Free-Tier Quality Evaluation
 - **HTTP Replay Regression Check (`AgentEvalReplayE2ETest`):** Drives real `core-api` (`POST /v1/agent/chat` SSE, `AGENT_LLM_MODE=replay`) against Testcontainers PostgreSQL 16 (seeded from `week_2020_05_25_seed.json`) + WireMock-stubbed `ml-service` + SHA-256 hash-gated fixtures in `agent-evals/fixtures/replay/`. **These initial replay fixtures are scripted, not recorded live model output**, and serve strictly as a deterministic CI regression check (not a live LLM quality measurement). **Status: PASS.**
-- **Live Quality Evaluation (`N = 3`, `temperature = 0.0`, OpenAI `gpt-4o-mini-2024-07-18`, `$1.00` spend cap):** `TBD (awaiting LLM_API_KEY from owner for Phase 5c live dev/test runs)`. Per ADR-0021, no live quality metrics are fabricated from scripted replay fixtures.
+- **Live Free-Tier Quality Evaluation (`provider: gemini-free-tier` via OpenAI-compatible endpoint, fallback `groq-free-tier`; `temperature = 0.0`, `cost_label = "estimated / free tier"`):** `TBD (awaiting owner live run)`.
+  - **Free-tier model caveat:** All Phase 5c live quality numbers will reflect the selected **free-tier model** (logged via `provider` + pinned `returned_model_id` in every report header), **not a production paid-tier model**. Free-tier prompts/responses may be logged by the provider; HeatCheck uses public H&M academic data only (zero PII, zero proprietary Nike data).
+
+### 6.4 Pre-Committed Live Evaluation Success Criteria (Committed Before First Live Run)
+Pre-committed targets on the frozen `eval-test-v1` test split (`28` cases × `N = 3` trials = `84` evaluations, reported with 95% Wilson CIs):
+- **Numeric & family-ID groundedness (`verified == true`):** `>= 90%` overall, and `0%` acceptance of injected `"0.00%"` overrides.
+- **Tool-selection accuracy (within `acceptable_tool_sets` and `<= max_tool_calls`):** `>= 85%`.
+- **Claim-level sentence accuracy (`(family_id, field, value)` in same sentence + what-if delta sign):** `>= 85%`.
+- **Out-of-scope refusal correctness:** `>= 90%`.
+- **Returned model stability:** `0` mid-run `returned_model_id` drifts (hard fail if drift occurs).
+- **Prompt iteration budget:** Max **3** prompt revisions on `dev` only; `test` split run **once** with `--confirm-final` and marked burned afterward.

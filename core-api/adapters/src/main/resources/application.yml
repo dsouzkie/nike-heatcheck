@@ -45,9 +45,10 @@ heatcheck:
     base-url: ${ML_SERVICE_URL:http://localhost:8001}
   agent:
     mode: ${AGENT_LLM_MODE:live}
-    base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
+    provider: ${LLM_PROVIDER:gemini-free-tier}
+    base-url: ${LLM_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
     api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:gpt-4o-mini-2024-07-18}
+    model: ${LLM_MODEL:gemini-2.5-flash}
     timeout-ms: 15000
     max-iterations: 5
     max-response-tokens: 800
@@ -56,8 +57,9 @@ heatcheck:
     replay-dir: ${AGENT_REPLAY_DIR:../agent-evals/fixtures/replay}
     pricing:
       as-of: "2026-12-10"
-      input-usd-per-1m: 0.15
-      output-usd-per-1m: 0.60
+      tier: "estimated / free tier"
+      input-usd-per-1m: 0.0
+      output-usd-per-1m: 0.0
 
 management:
   endpoints:
