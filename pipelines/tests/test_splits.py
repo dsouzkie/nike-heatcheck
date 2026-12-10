@@ -43,6 +43,18 @@ def test_rolling_origin_splits_enforce_gap_n_plus_1_and_calibration_slice() -> N
     assert (holdout.cal_weeks[0] - holdout.core_train_weeks[-1]).days >= 5 * 7
 
 
+def test_all_folds_and_holdout_enforce_strict_gap_at_least_5_weeks() -> None:
+    """Explicitly assert gap >= 5 weeks (N + 1 = 35 days) on every boundary."""
+    start = date(2018, 11, 12)
+    weeks = [start + timedelta(weeks=i) for i in range(93)]
+    folds, holdout = build_rolling_origin_splits(weeks, SplitConfig(horizon_weeks=4))
+    for spec in [*folds, holdout]:
+        gap_core_to_cal = (spec.cal_weeks[0] - spec.core_train_weeks[-1]).days // 7
+        gap_cal_to_eval = (spec.eval_weeks[0] - spec.cal_weeks[-1]).days // 7
+        assert gap_core_to_cal >= 5, f"{spec.name} core->cal gap {gap_core_to_cal} < 5"
+        assert gap_cal_to_eval >= 5, f"{spec.name} cal->eval gap {gap_cal_to_eval} < 5"
+
+
 def test_straddle_validator_catches_family_label_window_overlap() -> None:
     start = date(2020, 1, 6)
     w = lambda idx: start + timedelta(weeks=idx)  # noqa: E731
