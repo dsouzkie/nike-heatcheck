@@ -1,28 +1,43 @@
 {
+  "schema_version": "2.0",
   "horizon_weeks": 4,
   "primary_k": 50,
-  "validation_lightgbm": {
-    "pr_auc": 0.254,
-    "precision_at_50": 0.2606,
-    "brier_score": 0.0833,
-    "median_lead_time_weeks": 3.0
+  "post_hoc_holdout_spent": true,
+  "validation_v2_posthoc": {
+    "model": "lightgbm_oof_sigmoid",
+    "ranking_score": "raw_score",
+    "calibration_score": "calibrated_prob",
+    "flagging_rule": "top_k_per_week_by_raw_score",
+    "pr_auc": 0.2783,
+    "pr_auc_ci95": [0.2273, 0.3188],
+    "precision_at_50": 0.2881,
+    "precision_at_50_ci95": [0.2118, 0.3641],
+    "brier_score": 0.0817,
+    "brier_ci95": [0.0661, 0.1010],
+    "ece": 0.0174,
+    "median_lead_time_weeks": 3.0,
+    "detection_rate": 0.0546,
+    "pct_flagged_ge_2w": 0.0397
   },
-  "holdout_lightgbm": {
+  "holdout_v1_frozen": {
+    "note": "Phase 2 v1 untouched holdout (2020-06-01..2020-08-17) is SPENT; preserved verbatim and never re-run for tuning/selection.",
     "pr_auc": 0.1805,
     "precision_at_50": 0.0933,
     "brier_score": 0.1032,
-    "median_lead_time_weeks": 0.0
+    "median_lead_time_weeks": null,
+    "detection_rate": 0.0
   },
   "ci_benchmark": {
-    "pr_auc": 0.3533,
-    "precision_at_k": 0.3667,
-    "brier_score": 0.1741,
+    "pr_auc": 0.3348,
+    "precision_at_k": 0.4,
+    "brier_score": 0.1682,
     "median_lead_time_weeks": 2.0
   },
   "ci_tolerances": {
-    "pr_auc_max_drop": 0.02,
-    "precision_at_k_max_drop": 0.05,
+    "derivation": "0.5 * validation_95pct_bootstrap_half_width (~1 bootstrap SE) per ADR-0012",
+    "pr_auc_max_drop": 0.0229,
+    "precision_at_k_max_drop": 0.0381,
     "median_lead_time_max_drop": 0.5,
-    "brier_max_increase": 0.02
+    "brier_max_increase": 0.0087
   }
 }

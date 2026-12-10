@@ -33,8 +33,8 @@ from heatcheck_ml.splits import (
     build_rolling_origin_splits,
 )
 from heatcheck_ml.train import (
-    CalibratedLgbmModel,
     CalendarOffsetLgbmModel,
+    CalibratedLgbmModel,
     PooledOofCalibratedLgbm,
     compute_shock_sample_weights,
 )
@@ -54,7 +54,7 @@ def run_phase25_diagnostics(
     v1_model_path: Path = Path("data/models/lgbm_production.pkl"),
     out_json: Path = Path("data/features/phase25_diagnostics.json"),
 ) -> dict[str, Any]:
-    """Run all 8 Phase 2.5 diagnostics strictly on validation folds (+ read-only v1 holdout ties)."""
+    """Run all 8 Phase 2.5 diagnostics strictly on val folds (+ read-only v1 holdout ties)."""
     df, true_onsets = load_modeling_dataset(features_path, labels_path)
     sorted_weeks = sorted(df["week_start"].unique())
     split_cfg = SplitConfig(

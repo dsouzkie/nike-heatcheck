@@ -1,4 +1,4 @@
-"""Deterministic CI metric regression gate against metrics/baseline.json (ADR-0010)."""
+"""Deterministic CI metric regression gate against metrics/baseline.json v2 (ADR-0012)."""
 
 from __future__ import annotations
 
@@ -13,15 +13,14 @@ import pandas as pd
 
 from heatcheck_ml.features import FEATURE_COLUMNS
 from heatcheck_ml.metrics import (
-    choose_threshold_for_capacity,
     compute_classification_metrics,
-    compute_lead_time_metrics,
+    compute_lead_time_top_k,
 )
-from heatcheck_ml.train import CalibratedLgbmModel
+from heatcheck_ml.train import PooledOofCalibratedLgbm
 
 
 def run_deterministic_ci_benchmark(seed: int = 42) -> dict[str, float]:
-    """Run LightGBM + calibration on a fast deterministic synthetic benchmark for CI gating."""
+    """Run pooled-OOF LightGBM on a deterministic benchmark (raw_score rank, cal_prob Brier)."""
     rng = np.random.default_rng(seed)
     n_weeks = 30
     n_families = 60
@@ -55,42 +54,54 @@ def run_deterministic_ci_benchmark(seed: int = 42) -> dict[str, float]:
 
     df = pd.DataFrame(rows)
     weeks = sorted(df["week_start"].unique())
-    tr = df[df["week_start"].isin(weeks[:14])]
-    cal = df[df["week_start"].isin(weeks[19:22])]
+    tr = df[df["week_start"].isin(weeks[:22])]
     ev = df[df["week_start"].isin(weeks[27:])]
 
-    model = CalibratedLgbmModel(params={"n_estimators": 80, "num_leaves": 15, "random_state": seed})
-    model.fit(
-        tr,
-        tr["y_4w"].to_numpy(dtype=int),
-        cal,
-        cal["y_4w"].to_numpy(dtype=int),
+    model = PooledOofCalibratedLgbm(
+        params={"n_estimators": 80, "num_leaves": 15, "random_state": seed},
+        method="sigmoid",
+        n_oof_folds=3,
+        gap_weeks=3,
     )
-    preds = model.predict_proba(ev)
-    m = compute_classification_metrics(
+    model.fit(tr, tr["y_4w"].to_numpy(dtype=int))
+
+    # ADR-0011: raw_score for ranking + top-K flagging; calibrated_prob for Brier
+    raw_scores = model.predict_raw_proba(ev)
+    cal_probs = model.predict_proba(ev)
+
+    rank_m = compute_classification_metrics(
         y_true=ev["y_4w"].to_numpy(dtype=int),
-        y_score=preds,
+        y_score=raw_scores,
         weeks=ev["week_start"].to_numpy(),
         capacities=(10,),
         primary_k=10,
         n_bootstrap=0,
         seed=seed,
     )
-    tau = choose_threshold_for_capacity(preds, ev["week_start"].to_numpy(), target_k=10)
-    lt = compute_lead_time_metrics(
+    cal_m = compute_classification_metrics(
+        y_true=ev["y_4w"].to_numpy(dtype=int),
+        y_score=cal_probs,
+        weeks=ev["week_start"].to_numpy(),
+        capacities=(10,),
+        primary_k=10,
+        n_bootstrap=0,
+        seed=seed,
+    )
+    lt = compute_lead_time_top_k(
         family_ids=ev["family_id"].to_numpy(),
         weeks=ev["week_start"].to_numpy(),
-        y_score=preds,
+        y_score=raw_scores,
         y_true=ev["y_4w"].to_numpy(dtype=int),
         true_onsets=true_onsets,
-        threshold=tau,
+        top_k=10,
         horizon_weeks=4,
     )
+    med_lt = lt["median_lead_time_weeks"]
     return {
-        "pr_auc": round(float(m["pr_auc"]), 4),
-        "precision_at_k": round(float(m["precision_at_k"][10]), 4),
-        "brier_score": round(float(m["brier_score"]), 4),
-        "median_lead_time_weeks": round(float(lt["median_lead_time_weeks"]), 2),
+        "pr_auc": round(float(rank_m["pr_auc"]), 4),
+        "precision_at_k": round(float(rank_m["precision_at_k"][10]), 4),
+        "brier_score": round(float(cal_m["brier_score"]), 4),
+        "median_lead_time_weeks": round(float(med_lt), 2) if med_lt is not None else 0.0,
     }
 
 
