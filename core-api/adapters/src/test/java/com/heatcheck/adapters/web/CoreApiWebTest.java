@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -242,6 +243,38 @@ class CoreApiWebTest {
         .andExpect(status().isUnprocessableEntity())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(422));
+  }
+
+  @Test
+  void flagDispositionRejectsNoteExceeding500CharsWith400ProblemJson() throws Exception {
+    String longNote = "a".repeat(5000);
+    String body = "{\"status\":\"ACKNOWLEDGED\",\"note\":\"" + longNote + "\"}";
+    mvc.perform(
+            patch("/v1/flags/00000000-0000-0000-0000-000000000001")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_PLANNER")))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+  }
+
+  @Test
+  void modelMetricsReturnsBaselineReportAndWhatIfBoundsWithModelVersion() throws Exception {
+    when(store.findActiveModelVersion()).thenReturn(java.util.Optional.of("lgbm-oof-sigmoid-v2"));
+    when(store.findLatestScoredWeek()).thenReturn(java.util.Optional.of(LocalDate.of(2020, 5, 25)));
+
+    mvc.perform(
+            get("/v1/model/metrics")
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_PLANNER"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.activeModelVersion").value("lgbm-oof-sigmoid-v2"))
+        .andExpect(jsonPath("$.driftStatus").value("TBD (measure in Phase 7)"))
+        .andExpect(jsonPath("$.holdoutSpent").value(true))
+        .andExpect(jsonPath("$.baselineReport").isMap())
+        .andExpect(jsonPath("$.modelHealthSummary.holdout_v1_verbatim.length()").value(5))
+        .andExpect(jsonPath("$.modelHealthSummary.per_fold_lift.length()").value(5))
+        .andExpect(jsonPath("$.whatIfBounds.modelVersion").value("lgbm-oof-sigmoid-v2"))
+        .andExpect(jsonPath("$.whatIfBounds.boundsP1P99.active_variants").isArray());
   }
 
   private static String base64Url(String text) {

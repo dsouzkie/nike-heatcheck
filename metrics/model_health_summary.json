@@ -1,0 +1,227 @@
+{
+  "schema_version": "1.0",
+  "source": "docs/evaluation-report.md (Phase 2 v1 + Phase 2.5 v2 post-hoc)",
+  "served_model_note": "The served model (lgbm-oof-sigmoid-v2, train_end 2020-04-20) is trained on more data than the rolling validation fold models below (which end 2019-09-16 through 2020-03-02). Weeks <= 2020-04-20 are in-sample for the served model.",
+  "holdout_spent_note": "The untouched Phase 2 v1 holdout (2020-06-01 to 2020-08-17) is SPENT. Its loss against calendar baselines is preserved verbatim below and never overwritten. All Phase 2.5 improvements are post-hoc validation results.",
+  "validation_base_rate": 0.1001,
+  "holdout_base_rate": 0.1240,
+  "validation_v2_posthoc_models": [
+    {
+      "model": "velocity_drop",
+      "category": "baseline",
+      "pr_auc": 0.1136,
+      "precision_at_50": 0.1113,
+      "brier": 0.0901,
+      "ece": 0.0178,
+      "detection_rate": 0.022,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.019,
+      "false_alarms_per_week": 44.4
+    },
+    {
+      "model": "calendar_age",
+      "category": "baseline",
+      "pr_auc": 0.1959,
+      "precision_at_50": 0.1394,
+      "brier": 0.0858,
+      "ece": 0.0122,
+      "detection_rate": 0.019,
+      "median_lead_weeks": 4.0,
+      "flagged_ge_2w": 0.016,
+      "false_alarms_per_week": 43.0
+    },
+    {
+      "model": "sale_week_calendar",
+      "category": "baseline",
+      "pr_auc": 0.1908,
+      "precision_at_50": 0.1200,
+      "brier": 0.0867,
+      "ece": 0.0152,
+      "detection_rate": 0.024,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.016,
+      "false_alarms_per_week": 44.0
+    },
+    {
+      "model": "logistic_regression",
+      "category": "baseline",
+      "pr_auc": 0.1218,
+      "precision_at_50": 0.1206,
+      "brier": 0.0928,
+      "ece": 0.0441,
+      "detection_rate": 0.026,
+      "median_lead_weeks": 2.0,
+      "flagged_ge_2w": 0.019,
+      "false_alarms_per_week": 44.0
+    },
+    {
+      "model": "lightgbm_v1_cal (4w slice iso)",
+      "category": "model_v1",
+      "pr_auc": 0.2540,
+      "precision_at_50": 0.2606,
+      "brier": 0.0833,
+      "ece": 0.0236,
+      "detection_rate": 0.052,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.039,
+      "false_alarms_per_week": 37.0
+    },
+    {
+      "model": "lightgbm_raw (ranking score)",
+      "category": "model_v2_posthoc",
+      "pr_auc": 0.2759,
+      "precision_at_50": 0.2737,
+      "brier": 0.0817,
+      "ece": 0.0135,
+      "detection_rate": 0.053,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.039,
+      "false_alarms_per_week": 36.3
+    },
+    {
+      "model": "lightgbm_oof_sigmoid (post-hoc)",
+      "category": "model_v2_posthoc",
+      "pr_auc": 0.2783,
+      "precision_at_50": 0.2881,
+      "brier": 0.0817,
+      "ece": 0.0174,
+      "detection_rate": 0.055,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.040,
+      "false_alarms_per_week": 35.6
+    },
+    {
+      "model": "lightgbm_oof_iso_smooth (post-hoc)",
+      "category": "model_v2_posthoc",
+      "pr_auc": 0.2772,
+      "precision_at_50": 0.2881,
+      "brier": 0.0818,
+      "ece": 0.0180,
+      "detection_rate": 0.055,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.040,
+      "false_alarms_per_week": 35.6
+    },
+    {
+      "model": "lightgbm_calendar_offset (post-hoc)",
+      "category": "model_v2_posthoc",
+      "pr_auc": 0.2528,
+      "precision_at_50": 0.2588,
+      "brier": 0.0829,
+      "ece": 0.0114,
+      "detection_rate": 0.052,
+      "median_lead_weeks": 3.0,
+      "flagged_ge_2w": 0.040,
+      "false_alarms_per_week": 37.1
+    }
+  ],
+  "holdout_v1_verbatim": [
+    {
+      "model": "velocity_drop",
+      "pr_auc": 0.1118,
+      "pr_auc_ci95": [0.0705, 0.1692],
+      "precision_at_50": 0.0817,
+      "precision_at_50_ci95": [0.0533, 0.1125],
+      "brier": 0.1090,
+      "detection_rate": 0.0,
+      "median_lead_weeks": null,
+      "flagged_ge_2w": 0.0,
+      "false_alarms_per_week": 0.0
+    },
+    {
+      "model": "calendar_age",
+      "pr_auc": 0.2413,
+      "pr_auc_ci95": [0.1410, 0.2836],
+      "precision_at_50": 0.1367,
+      "precision_at_50_ci95": [0.1000, 0.1925],
+      "brier": 0.1053,
+      "detection_rate": 0.244,
+      "median_lead_weeks": 2.0,
+      "flagged_ge_2w": 0.200,
+      "false_alarms_per_week": 284.1
+    },
+    {
+      "model": "sale_week_calendar",
+      "pr_auc": 0.2364,
+      "pr_auc_ci95": [0.1380, 0.2911],
+      "precision_at_50": 0.1817,
+      "precision_at_50_ci95": [0.1058, 0.2583],
+      "brier": 0.1064,
+      "detection_rate": 0.241,
+      "median_lead_weeks": 2.0,
+      "flagged_ge_2w": 0.201,
+      "false_alarms_per_week": 266.3
+    },
+    {
+      "model": "logistic_regression",
+      "pr_auc": 0.1484,
+      "pr_auc_ci95": [0.1229, 0.1895],
+      "precision_at_50": 0.1483,
+      "precision_at_50_ci95": [0.1167, 0.1810],
+      "brier": 0.1090,
+      "detection_rate": 0.001,
+      "median_lead_weeks": 1.5,
+      "flagged_ge_2w": 0.0,
+      "false_alarms_per_week": 1.4
+    },
+    {
+      "model": "lightgbm (v1 cal)",
+      "pr_auc": 0.1805,
+      "pr_auc_ci95": [0.1212, 0.2433],
+      "precision_at_50": 0.0933,
+      "precision_at_50_ci95": [0.0741, 0.1167],
+      "brier": 0.1032,
+      "detection_rate": 0.0,
+      "median_lead_weeks": null,
+      "flagged_ge_2w": 0.0,
+      "false_alarms_per_week": 0.0
+    }
+  ],
+  "per_fold_lift": [
+    {
+      "fold": "fold_1",
+      "eval_window": "2019-10-21 to 2019-12-09",
+      "base_rate": 0.1302,
+      "calendar_age_p50": 0.2175,
+      "calendar_age_lift": 1.67,
+      "lightgbm_raw_p50": 0.2975,
+      "lightgbm_raw_lift": 2.29
+    },
+    {
+      "fold": "fold_2",
+      "eval_window": "2019-12-16 to 2020-02-03",
+      "base_rate": 0.0864,
+      "calendar_age_p50": 0.1475,
+      "calendar_age_lift": 1.71,
+      "lightgbm_raw_p50": 0.4375,
+      "lightgbm_raw_lift": 5.06
+    },
+    {
+      "fold": "fold_3",
+      "eval_window": "2020-02-10 to 2020-03-30",
+      "base_rate": 0.0560,
+      "calendar_age_p50": 0.0725,
+      "calendar_age_lift": 1.30,
+      "lightgbm_raw_p50": 0.1625,
+      "lightgbm_raw_lift": 2.90
+    },
+    {
+      "fold": "fold_4",
+      "eval_window": "2020-04-06 to 2020-05-25",
+      "base_rate": 0.1257,
+      "calendar_age_p50": 0.1200,
+      "calendar_age_lift": 0.95,
+      "lightgbm_raw_p50": 0.1975,
+      "lightgbm_raw_lift": 1.57
+    },
+    {
+      "fold": "holdout (v1, SPENT)",
+      "eval_window": "2020-06-01 to 2020-08-17",
+      "base_rate": 0.1240,
+      "calendar_age_p50": 0.1367,
+      "calendar_age_lift": 1.10,
+      "lightgbm_raw_p50": 0.0933,
+      "lightgbm_raw_lift": 0.75
+    }
+  ]
+}

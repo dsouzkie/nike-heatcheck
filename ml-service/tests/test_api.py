@@ -189,3 +189,18 @@ def test_snapshots_preloaded_in_memory_without_per_request_duckdb(
         },
     )
     assert wif.status_code == 200
+
+
+def test_committed_whatif_bounds_matches_serving_model_metadata() -> None:
+    repo_root = Path(__file__).resolve().parents[2]
+    bounds_path = repo_root / "metrics" / "whatif_bounds.json"
+    assert bounds_path.is_file(), "metrics/whatif_bounds.json must be committed"
+    bounds = json.loads(bounds_path.read_text(encoding="utf-8"))
+    assert bounds["model_version"] == "lgbm-oof-sigmoid-v2"
+    assert "velocity_ratio" in bounds["bounds_p1_p99"]
+
+    meta_path = repo_root / "data" / "models" / "lgbm-oof-sigmoid-v2" / "metadata.json"
+    if meta_path.is_file():
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        assert bounds["model_version"] == meta["model_version"]
+        assert bounds["bounds_p1_p99"] == meta["feature_bounds_p1_p99"]

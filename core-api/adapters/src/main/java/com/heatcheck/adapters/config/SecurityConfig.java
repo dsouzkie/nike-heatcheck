@@ -32,7 +32,11 @@ public class SecurityConfig {
         .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             auth ->
-                auth.requestMatchers("/actuator/health", "/actuator/prometheus", "/v3/api-docs/**")
+                auth.requestMatchers(
+                        "/actuator/health",
+                        "/actuator/prometheus",
+                        "/v3/api-docs/**",
+                        "/v1/dev/token")
                     .permitAll()
                     .requestMatchers("/v1/admin/**")
                     .hasRole("ADMIN")

@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.heatcheck.application.port.ScoreStorePort;
 import com.heatcheck.application.service.HeatCheckApplicationService;
 import com.heatcheck.domain.FlagStatus;
@@ -310,9 +312,25 @@ class FlagConsumerRedpandaIntegrationTest {
     assertTrue(openApiJson.contains("/v1/admin/scoring-runs/import"));
     assertTrue(openApiJson.contains("/v1/admin/scoring-runs/{week}/reconciliation"));
 
-    // Optionally write openapi.json when requested via -DexportOpenApi=true
+    // Write openapi.json when requested via -DexportOpenApi=true; otherwise fail CI on drift.
+    // Remove ephemeral random test port under "servers" so spec is deterministic across runs.
+    Path committedSpec = Path.of("..", "openapi.json");
+    ObjectMapper mapper = new ObjectMapper();
+    ObjectNode liveNode = (ObjectNode) mapper.readTree(openApiJson);
+    liveNode.remove("servers");
     if (Boolean.parseBoolean(System.getProperty("exportOpenApi", "false"))) {
-      Files.writeString(Path.of("..", "openapi.json"), openApiJson, StandardCharsets.UTF_8);
+      Files.writeString(
+          committedSpec,
+          mapper.writerWithDefaultPrettyPrinter().writeValueAsString(liveNode) + "\n",
+          StandardCharsets.UTF_8);
+    } else {
+      assertTrue(Files.exists(committedSpec), "Committed core-api/openapi.json must exist");
+      ObjectNode committedNode = (ObjectNode) mapper.readTree(Files.readString(committedSpec));
+      committedNode.remove("servers");
+      assertEquals(
+          committedNode,
+          liveNode,
+          "core-api/openapi.json drifted from live /v3/api-docs. Re-export with -DexportOpenApi=true");
     }
   }
 

@@ -16,9 +16,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.io.BufferedReader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,11 +119,57 @@ public class HeatCheckController {
   }
 
   @GetMapping("/model/metrics")
-  public Map<String, Object> modelMetrics() {
-    return Map.of(
-        "activeModelVersion", store.findActiveModelVersion().orElse("unknown"),
-        "latestScoredWeek", store.findLatestScoredWeek().map(LocalDate::toString).orElse("none"),
-        "driftStatus", "OK");
+  public ModelMetricsResponse modelMetrics() {
+    String activeMv = store.findActiveModelVersion().orElse("lgbm-oof-sigmoid-v2");
+    String latestWeek = store.findLatestScoredWeek().map(LocalDate::toString).orElse("2020-05-25");
+    JsonNode baseline = readJsonArtifact("metrics/baseline.json");
+    JsonNode healthSummary = readJsonArtifact("metrics/model_health_summary.json");
+    JsonNode boundsNode = readJsonArtifact("metrics/whatif_bounds.json");
+    WhatIfBoundsDto whatIfBounds = null;
+    if (boundsNode != null && boundsNode.has("model_version") && boundsNode.has("bounds_p1_p99")) {
+      Map<String, List<Double>> boundsMap = new java.util.LinkedHashMap<>();
+      boundsNode
+          .get("bounds_p1_p99")
+          .fields()
+          .forEachRemaining(
+              e -> {
+                if (e.getValue().isArray() && e.getValue().size() == 2) {
+                  boundsMap.put(
+                      e.getKey(),
+                      List.of(e.getValue().get(0).asDouble(), e.getValue().get(1).asDouble()));
+                }
+              });
+      whatIfBounds =
+          new WhatIfBoundsDto(
+              boundsNode.get("model_version").asText(),
+              boundsNode.has("train_end") ? boundsNode.get("train_end").asText() : "2020-04-20",
+              boundsMap);
+    }
+    return new ModelMetricsResponse(
+        activeMv,
+        latestWeek,
+        "TBD (measure in Phase 7)",
+        "2020-04-20",
+        true,
+        baseline,
+        healthSummary,
+        whatIfBounds);
+  }
+
+  private JsonNode readJsonArtifact(String relativePath) {
+    List<Path> candidates =
+        List.of(
+            Path.of(relativePath), Path.of("..", relativePath), Path.of("..", "..", relativePath));
+    for (Path p : candidates) {
+      if (Files.isRegularFile(p)) {
+        try {
+          return objectMapper.readTree(p.toFile());
+        } catch (Exception ignored) {
+          // continue
+        }
+      }
+    }
+    return null;
   }
 
   /**
@@ -241,7 +290,20 @@ public class HeatCheckController {
       @NotNull LocalDate week,
       @NotEmpty List<@Valid FeatureEditDto> edits) {}
 
-  public record UpdateFlagRequest(@NotNull FlagStatus status, String note) {}
+  public record UpdateFlagRequest(@NotNull FlagStatus status, @Size(max = 500) String note) {}
+
+  public record WhatIfBoundsDto(
+      String modelVersion, String trainEnd, Map<String, List<Double>> boundsP1P99) {}
+
+  public record ModelMetricsResponse(
+      String activeModelVersion,
+      String latestScoredWeek,
+      String driftStatus,
+      String trainEndDate,
+      boolean holdoutSpent,
+      JsonNode baselineReport,
+      JsonNode modelHealthSummary,
+      WhatIfBoundsDto whatIfBounds) {}
 
   public record ImportResponse(String modelVersion, int importedRows) {}
 
