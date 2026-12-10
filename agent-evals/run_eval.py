@@ -109,6 +109,17 @@ def call_agent_sse(
             sleep_fn(initial_backoff_s * (2.0 ** (attempt - 1)))
 
 
+def compute_prompt_version_hash(
+    orchestrator_path: Path = Path(
+        "core-api/application/src/main/java/com/heatcheck/application/agent/AgentOrchestrator.java"
+    ),
+) -> str:
+    """Stable SHA-256 hash of AgentOrchestrator.java (captures SYSTEM_PROMPT & footer logic)."""
+    if orchestrator_path.is_file():
+        return hashlib.sha256(orchestrator_path.read_bytes()).hexdigest()[:16]
+    return "unknown"
+
+
 def _git_sha() -> str:
     try:
         return subprocess.check_output(
@@ -132,6 +143,7 @@ def run_eval(
     rpm: float = 10.0,
     resume: bool = False,
     checkpoint_path: Path | None = None,
+    prompt_version_hash: str | None = None,
     audit_log_path: Path = Path("agent-evals/eval_audit.log"),
     call_fn: Callable[
         [httpx.Client, str, str, str], tuple[list[str], dict[str, Any], float]
@@ -161,7 +173,8 @@ def run_eval(
     cases = [c for c in golden["cases"] if c["split"] == split]
     token = mint_dev_jwt(jwt_secret)
 
-    # Load prior checkpoint rows when --resume is enabled
+    # Load prior checkpoint rows when --resume is enabled (keyed by prompt_version_hash)
+    resolved_prompt_hash = prompt_version_hash or compute_prompt_version_hash()
     results: list[dict[str, Any]] = []
     completed_keys: set[tuple[str, int]] = set()
     pinned_returned_model: str | None = None
@@ -172,6 +185,12 @@ def run_eval(
             if not line.strip():
                 continue
             row = json.loads(line)
+            ckpt_hash = row.get("prompt_version_hash")
+            if ckpt_hash != resolved_prompt_hash:
+                raise RuntimeError(
+                    f"Refusing to resume: checkpoint prompt_version_hash '{ckpt_hash}' "
+                    f"differs from current '{resolved_prompt_hash}'."
+                )
             results.append(row)
             completed_keys.add((str(row["case_id"]), int(row["trial"])))
             total_estimated_cost += float(row.get("estimated_cost_usd", 0.0))
@@ -214,6 +233,7 @@ def run_eval(
                 res = evaluate_case_result(case, tools, final_ev)
                 res["trial"] = trial
                 res["latency_ms"] = round(lat_ms, 2)
+                res["prompt_version_hash"] = resolved_prompt_hash
 
                 # Enforce single consistent returned_model_id across the entire run
                 rm = res["returned_model_id"]
@@ -249,6 +269,7 @@ def run_eval(
         "provider": provider,
         "configured_model": configured_model,
         "returned_model_id": pinned_returned_model or "unknown",
+        "prompt_version_hash": resolved_prompt_hash,
         "cost_label": "estimated / free tier",
         "free_tier_caveat": (
             f"Results are for free-tier model {provider}/{pinned_returned_model or configured_model}, "

@@ -158,6 +158,7 @@ def test_run_eval_resume_skips_completed_and_fails_on_returned_model_drift(
                 "regenerated": False,
                 "estimated_cost_usd": 0.0,
                 "returned_model_id": "gemini-2.5-flash-001",
+                "prompt_version_hash": "prompt-hash-v1",
                 "latency_ms": 100.0,
             }
         )
@@ -197,6 +198,7 @@ def test_run_eval_resume_skips_completed_and_fails_on_returned_model_drift(
         rpm=0.0,
         resume=True,
         checkpoint_path=ckpt,
+        prompt_version_hash="prompt-hash-v1",
         call_fn=fake_call,  # type: ignore[arg-type]
         sleep_fn=lambda _s: None,
     )
@@ -205,8 +207,30 @@ def test_run_eval_resume_skips_completed_and_fails_on_returned_model_drift(
     assert summary["n_evaluations"] == 2
     assert summary["provider"] == "gemini-free-tier"
     assert summary["returned_model_id"] == "gemini-2.5-flash-001"
+    assert summary["prompt_version_hash"] == "prompt-hash-v1"
     assert summary["cost_label"] == "estimated / free tier"
     assert "free-tier model" in summary["free_tier_caveat"]
+
+    # Resuming with a DIFFERENT prompt_version_hash MUST refuse immediately
+    with pytest.raises(
+        RuntimeError, match="Refusing to resume: checkpoint prompt_version_hash"
+    ):
+        run_eval(
+            golden_path=gp,
+            base_url="http://127.0.0.1:8080",
+            split="dev",
+            mode="live",
+            confirm_final=False,
+            n_trials=1,
+            max_spend_usd=1.0,
+            jwt_secret="secret",
+            rpm=0.0,
+            resume=True,
+            checkpoint_path=ckpt,
+            prompt_version_hash="prompt-hash-v2-changed",
+            call_fn=fake_call,  # type: ignore[arg-type]
+            sleep_fn=lambda _s: None,
+        )
 
     # Mid-run returned_model_id drift MUST fail the run immediately
     models_iter = iter(["gemini-2.5-flash-001", "gemini-2.5-flash-999-drifted"])
