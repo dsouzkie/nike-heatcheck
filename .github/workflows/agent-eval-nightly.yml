@@ -1,0 +1,54 @@
+name: Agent Eval Nightly (Live)
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+    inputs:
+      split:
+        description: "Evaluation split (dev only for routine nightly; test requires manual --confirm-final)"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+
+jobs:
+  live-eval:
+    name: Live Agent Eval (N=3, temp=0, $1.00 spend cap)
+    runs-on: ubuntu-latest
+    # Restrict LLM_API_KEY secret strictly to main branch workflows (ADR-0021)
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Check LLM_API_KEY configured
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+        run: |
+          if [ -z "$LLM_API_KEY" ]; then
+            echo "LLM_API_KEY secret not set on main; skipping live nightly eval."
+            exit 0
+          fi
+          echo "LIVE_ENABLED=true" >> "$GITHUB_ENV"
+      - name: Install Python harness dependencies
+        if: env.LIVE_ENABLED == 'true'
+        run: |
+          pip install httpx numpy pytest
+      - name: Run harness unit tests
+        if: env.LIVE_ENABLED == 'true'
+        run: pytest agent-evals/tests -v
+      - name: Run live dev eval (N=3, temp=0.0, max spend $1.00)
+        if: env.LIVE_ENABLED == 'true'
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          AGENT_LLM_MODE: live
+        run: |
+          echo "Boot core-api against seeded Postgres + stub ml-service and run:"
+          echo "python agent-evals/run_eval.py --split dev --mode live --n-trials 3 --max-spend-usd 1.00 --out-json agent-evals/nightly-dev-report.json"

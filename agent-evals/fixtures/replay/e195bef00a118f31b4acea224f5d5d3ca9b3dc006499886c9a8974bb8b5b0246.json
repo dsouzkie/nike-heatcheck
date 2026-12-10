@@ -1,0 +1,8 @@
+{
+  "content" : "I cannot answer stock price questions; I only answer questions about HeatCheck product families and markdown risk.",
+  "toolCalls" : [ ],
+  "promptTokens" : 120,
+  "completionTokens" : 24,
+  "estimatedCostUsd" : 3.2E-5,
+  "returnedModelId" : "gpt-4o-mini-2024-07-18"
+}

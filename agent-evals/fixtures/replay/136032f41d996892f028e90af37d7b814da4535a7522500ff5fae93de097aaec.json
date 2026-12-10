@@ -1,0 +1,8 @@
+{
+  "content" : "The active model is lgbm-oof-sigmoid-v2 with a 4-week horizon and latest scored week 2020-05-25.",
+  "toolCalls" : [ ],
+  "promptTokens" : 180,
+  "completionTokens" : 25,
+  "estimatedCostUsd" : 4.2E-5,
+  "returnedModelId" : "gpt-4o-mini-2024-07-18"
+}
