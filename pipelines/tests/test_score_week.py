@@ -104,7 +104,15 @@ def test_weekly_job_persists_snapshot_emits_uuid5_events_and_matches_api_flags(
     assert summary1["n_scored"] == 25
     assert summary1["n_flagged"] == top_k
     assert (scores_dir / f"week={target_week}" / "scores.parquet").is_file()
+    assert (scores_dir / f"week={target_week}" / "scores.ndjson").is_file()
     assert (scores_dir / f"week={target_week}" / "feature_snapshot.parquet").is_file()
+    ndjson_lines = (
+        (scores_dir / f"week={target_week}" / "scores.ndjson")
+        .read_text(encoding="utf-8")
+        .strip()
+        .splitlines()
+    )
+    assert len(ndjson_lines) == 25
 
     # Deterministic uuid5 event_id and schema_version across runs
     assert len(pub1.events) == top_k

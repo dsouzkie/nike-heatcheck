@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "event_id": "b6d51058-b576-5f54-8a54-eb41c347cd95",
+  "family_id": "0828047",
+  "week_start": "2020-05-25",
+  "raw_score": 0.5925258857723775,
+  "calibrated_prob": 0.5559557174667683,
+  "rank": 1,
+  "model_version": "lgbm-oof-sigmoid-v2",
+  "top_reasons": [
+    {
+      "feature": "weeks_to_season_end",
+      "value": 4.0,
+      "contribution": 0.6765771919680739,
+      "unit": "log-odds",
+      "direction": "increases_risk",
+      "text": "Weeks to season end: 4 (+0.68 log-odds)"
+    },
+    {
+      "feature": "pi_w",
+      "value": 0.8543395114791182,
+      "contribution": 0.5473139612199813,
+      "unit": "log-odds",
+      "direction": "increases_risk",
+      "text": "Market-adjusted price index: 0.85x (+0.55 log-odds)"
+    },
+    {
+      "feature": "week_of_year_cos",
+      "value": -0.8854560256532096,
+      "contribution": 0.25930373990443684,
+      "unit": "log-odds",
+      "direction": "increases_risk",
+      "text": "Calendar seasonality (cos): -0.89 (+0.26 log-odds)"
+    }
+  ],
+  "produced_at": "2026-12-10T07:14:28.837216+00:00"
+}

@@ -142,6 +142,7 @@ def run_weekly_scoring(
     week_dir = scores_dir / f"week={week}"
     week_dir.mkdir(parents=True, exist_ok=True)
     scores_out = week_dir / "scores.parquet"
+    ndjson_out = week_dir / "scores.ndjson"
     snap_out = week_dir / "feature_snapshot.parquet"
 
     con = duckdb.connect()
@@ -152,6 +153,20 @@ def run_weekly_scoring(
         con.execute(f"COPY cohort_df TO '{snap_out.as_posix()}' (FORMAT PARQUET)")
     finally:
         con.close()
+
+    # ADR-0017: write scores.ndjson so core-api ingests full weekly scores without Parquet in Java
+    with ndjson_out.open("w", encoding="utf-8") as nf:
+        for idx in order:
+            rec = {
+                "family_id": str(cohort.iloc[idx]["family_id"]),
+                "week_start": week,
+                "raw_score": float(raw_scores[idx]),
+                "calibrated_prob": float(cal_probs[idx]),
+                "rank": int(ranks[idx]),
+                "is_flagged": bool(is_flagged[idx]),
+                "model_version": bundle.model_version,
+            }
+            nf.write(json.dumps(rec) + "\n")
 
     # Compute SHAP reasons and publish FlagRaised events ONLY for flagged families (rank <= top_k)
     flagged_indices = [idx for idx in order if ranks[idx] <= top_k]
@@ -191,6 +206,7 @@ def run_weekly_scoring(
         "n_scored": int(len(cohort)),
         "n_flagged": int(len(flagged_indices)),
         "scores_path": str(scores_out),
+        "scores_ndjson_path": str(ndjson_out),
         "snapshot_path": str(snap_out),
     }
 
