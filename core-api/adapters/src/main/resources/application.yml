@@ -43,6 +43,21 @@ heatcheck:
     window-seconds: 60
   ml-service:
     base-url: ${ML_SERVICE_URL:http://localhost:8001}
+  agent:
+    mode: ${AGENT_LLM_MODE:live}
+    base-url: ${LLM_BASE_URL:https://api.openai.com/v1}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:gpt-4o-mini-2024-07-18}
+    timeout-ms: 15000
+    max-iterations: 5
+    max-response-tokens: 800
+    max-tokens-per-request: 8000
+    max-cost-usd-per-request: 0.05
+    replay-dir: ${AGENT_REPLAY_DIR:../agent-evals/fixtures/replay}
+    pricing:
+      as-of: "2026-12-10"
+      input-usd-per-1m: 0.15
+      output-usd-per-1m: 0.60
 
 management:
   endpoints:
