@@ -7,7 +7,10 @@ HeatCheck's Phase 6a frontend (`web/`) needs a crisp, monochrome, Nike-inspired 
 
 ## Decision
 1. **Monochrome Visual Tokens & Open Typography:**
-   - CSS variables in `web/src/styles/tokens.css`: `--ink: #111111`, `--canvas: #FFFFFF`, `--surface-2: #F5F5F5`, `--hairline: #E5E5E5`, `--mute: #757575`, `--sale: #FE0000`, `--danger: #D30005`, `--warn: #FCA600`, `--success: #007D48`, `--volt: #D8FF00` (used strictly on `--ink` dark surfaces).
+   - CSS variables in `web/src/styles/tokens.css`: `--ink: #111111`, `--canvas: #FFFFFF`, `--surface-2: #F5F5F5`, `--hairline: #E5E5E5`, `--mute: #595959`, `--sale: #C80000`, `--danger: #C80000`, `--warn: #FCA600`, `--success: #007D48`, `--volt: #D8FF00` (used strictly on `--ink` dark surfaces).
+   - **WCAG 2.2 AA contrast amendment (Phase 6c):** Axe-core caught that the initial spec tokens `--mute: #757575` on `--surface-2: #F5F5F5` yielded **`4.22:1`** (failing WCAG AA `4.5:1`), and `--sale: #FE0000` on `--canvas: #FFFFFF` yielded **`4.00:1`**. Both were darkened to meet WCAG 2.2 AA:
+     - `--mute: #595959` on `#F5F5F5` = **`6.41:1`**; on `#FFFFFF` = **`7.00:1`**.
+     - `--sale` / `--danger: #C80000` on `#FFFFFF` = **`5.86:1`**; on `#F5F5F5` = **`5.37:1`**.
    - Open self-hosted font substitutes via `@fontsource`: **Barlow Condensed ExtraBold (700/800)** for uppercase display titles and hero metrics, and **Inter (400/500/600)** for UI/body text.
    - Required non-affiliation disclaimer rendered in the persistent footer on every page.
 2. **Server Pagination (No Virtualization) & Storybook Skipped:**

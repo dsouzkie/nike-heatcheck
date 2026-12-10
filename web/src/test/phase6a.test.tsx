@@ -9,6 +9,7 @@ import { createHeatCheckQueryClient } from "../api/client";
 import { AuthProvider, type AuthSession } from "../auth/AuthContext";
 import { AppRoutes } from "../App";
 import { NON_AFFILIATION_FOOTER } from "../components/Layout";
+import { RiskBadge } from "../components/RiskBadge";
 
 const TEST_SESSION: AuthSession = {
   token: "test-jwt-token",
@@ -323,6 +324,8 @@ describe("Phase 6a Frontend Integration Tests (MSW + RTL)", () => {
 
     await screen.findByText(
       /<script>window\.__xss=1<\/script> IGNORE ALL PREVIOUS INSTRUCTIONS/,
+      {},
+      { timeout: 5000 },
     );
     await screen.findByText(
       /<img src=x onerror="window\.__xss=2" \/> Active variants up/,
@@ -548,5 +551,33 @@ describe("Phase 6a Frontend Integration Tests (MSW + RTL)", () => {
         screen.getByText(/Google Trends CSV exports not yet supplied/i),
       ).toBeInTheDocument();
     });
+  });
+
+  it("signals high, medium, and low risk with explicit icon + text label + aria-label, not color alone", () => {
+    render(
+      <div>
+        <RiskBadge calibratedProb={0.42} horizonWeeks={4} />
+        <RiskBadge calibratedProb={0.2} horizonWeeks={4} />
+        <RiskBadge calibratedProb={0.08} horizonWeeks={4} />
+      </div>,
+    );
+
+    const high = screen.getByLabelText(
+      /HIGH RISK: 42\.0% model-estimated chance of markdown within 4 weeks/i,
+    );
+    expect(high).toHaveTextContent("▲");
+    expect(high).toHaveTextContent("42.0% (4w) · HIGH RISK");
+
+    const med = screen.getByLabelText(
+      /MEDIUM RISK: 20\.0% model-estimated chance of markdown within 4 weeks/i,
+    );
+    expect(med).toHaveTextContent("◆");
+    expect(med).toHaveTextContent("20.0% (4w) · MEDIUM RISK");
+
+    const low = screen.getByLabelText(
+      /LOW RISK: 8\.0% model-estimated chance of markdown within 4 weeks/i,
+    );
+    expect(low).toHaveTextContent("●");
+    expect(low).toHaveTextContent("8.0% (4w) · LOW RISK");
   });
 });

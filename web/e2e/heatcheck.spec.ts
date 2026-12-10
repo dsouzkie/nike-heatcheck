@@ -71,6 +71,17 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   await assertNoSeriousAxeViolations(page, "/ (Watchlist)");
   await capturePair(page, "watchlist");
 
+  // Verify high-risk badge signals label + icon (not color alone) at 375px mobile width
+  await page.setViewportSize({ width: 375, height: 812 });
+  const highRiskBadge = page
+    .locator(".badge--high")
+    .filter({ hasText: "HIGH RISK" })
+    .first();
+  await expect(highRiskBadge).toBeVisible();
+  await expect(highRiskBadge).toContainText("▲");
+  await expect(highRiskBadge).toContainText("HIGH RISK");
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // 3. Family Detail page
   await page.getByRole("link", { name: /0828047/i }).first().click();
   await expect(page).toHaveURL(/\/families\/0828047/);

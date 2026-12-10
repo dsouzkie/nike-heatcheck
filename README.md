@@ -74,7 +74,7 @@ See [docs/design-doc.md](docs/design-doc.md) and [docs/adr/](docs/adr/) for deta
   python scripts/seed_demo.py
   # Open http://localhost:3000 and sign in with the dev token (in-memory session only)
   ```
-  The `demo` profile explicitly sets `SPRING_PROFILES_ACTIVE=dev` on `core-api-demo` (port `8081`) and runs a fixture-backed `demo-ml-stub` enforcing the committed `[p1, p99]` bounds from `metrics/whatif_bounds.json`.
+  The `demo` profile explicitly sets `SPRING_PROFILES_ACTIVE=dev` on `core-api-demo` (port `8081`) and runs a fixture-backed `demo-ml-stub` (not the real LightGBM `ml-service`) enforcing the committed `[p1, p99]` bounds from `metrics/whatif_bounds.json`. Consequently, the demo/CI Playwright E2E `422` test proves `core-api` + UI handling only, not real `ml-service` inference.
 
 ---
 
