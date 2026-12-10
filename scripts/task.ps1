@@ -41,7 +41,7 @@ switch ($Task) {
     "test" {
         Push-Location $RepoRoot
         try {
-            & $Python -m pytest pipelines/tests
+            & $Python -m pytest pipelines/tests ml-service/tests
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
         Push-Location (Join-Path $RepoRoot "core-api")

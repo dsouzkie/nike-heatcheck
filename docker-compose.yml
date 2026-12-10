@@ -55,6 +55,19 @@ services:
     volumes:
       - mlflow_data:/mlflow
 
+  ml-service:
+    build:
+      context: ./ml-service
+      dockerfile: Dockerfile
+    environment:
+      MODEL_DIR: /app/data/models/lgbm-oof-sigmoid-v2
+      SCORES_DIR: /app/data/scores
+    volumes:
+      - ./data/models:/app/data/models:ro
+      - ./data/scores:/app/data/scores:ro
+    ports:
+      - "8001:8001"
+
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.111.0
     command: ["--config=/etc/otel-collector-config.yaml"]

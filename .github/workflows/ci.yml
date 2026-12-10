@@ -26,7 +26,7 @@ jobs:
       - name: Mypy typecheck
         run: mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
       - name: Pytest
-        run: pytest pipelines/tests
+        run: pytest pipelines/tests ml-service/tests
       - name: Model metric regression gate
         run: python -m heatcheck_ml.check_regression --baseline metrics/baseline.json
 

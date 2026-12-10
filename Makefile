@@ -21,7 +21,7 @@ eval:
 	$(PYTHON) -m heatcheck_ml.check_regression --baseline metrics/baseline.json
 
 test:
-	$(PYTHON) -m pytest pipelines/tests
+	$(PYTHON) -m pytest pipelines/tests ml-service/tests
 	cd core-api && ./gradlew test
 	cd web && npm test
 

@@ -10,6 +10,7 @@ data/raw/
 data/curated/
 data/features/
 data/models/
+data/scores/
 *.csv
 *.parquet
 !docs/**/*.csv
