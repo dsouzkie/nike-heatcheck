@@ -61,10 +61,19 @@ jobs:
       - name: Install dependencies
         working-directory: web
         run: npm ci
-      - name: Lint, format check, typecheck, and test
+      - name: Verify OpenAPI TypeScript types match committed core-api/openapi.json
+        working-directory: web
+        run: |
+          npm run gen:api
+          git diff --exit-code src/api/generated.ts
+      - name: Security audit (high/critical)
+        working-directory: web
+        run: npm audit --audit-level=high
+      - name: Lint, format check, typecheck, test, and build
         working-directory: web
         run: |
           npm run lint
           npm run format:check
           npm run typecheck
           npm test
+          npm run build
