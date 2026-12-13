@@ -79,6 +79,26 @@ class HeatCheckApplicationServiceTest {
   }
 
   @Test
+  void watchlistCacheHitSkipsPostgresFindLatestScoredWeek() {
+    LocalDate wk = LocalDate.of(2020, 5, 25);
+    HeatCheckApplicationService.WatchlistPage cachedPage =
+        new HeatCheckApplicationService.WatchlistPage(
+            wk, "lgbm-oof-sigmoid-v2", 0, 20, 1L, List.of());
+    com.heatcheck.application.port.WatchlistCachePort cachePort =
+        org.mockito.Mockito.mock(com.heatcheck.application.port.WatchlistCachePort.class);
+    when(cachePort.get(null, 0.0, 0, 20)).thenReturn(Optional.of(cachedPage));
+
+    HeatCheckApplicationService cachedService =
+        new HeatCheckApplicationService(
+            store, mlService, cache, cachePort, Clock.fixed(fixedNow, ZoneOffset.UTC));
+
+    HeatCheckApplicationService.WatchlistPage result = cachedService.getWatchlist(null, 0.0, 0, 20);
+    assertEquals(1L, result.totalElements());
+    verify(store, never()).findLatestScoredWeek();
+    verify(store, never()).queryWatchlist(any(), any(), eq(0.0), eq(0), eq(20));
+  }
+
+  @Test
   void simulationReplaysOnSameKeyAndPayloadAndRejectsConflictOnDifferentPayload() {
     ProductFamilyId fam = new ProductFamilyId("0828047");
     LocalDate wk = LocalDate.of(2020, 5, 25);

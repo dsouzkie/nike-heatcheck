@@ -56,18 +56,20 @@ public class HeatCheckApplicationService {
 
   /**
    * Watchlist query: minRisk filters on calibrated_prob; results ordered by rank ASC (ADR-0017).
+   * Checks the watchlist cache before querying {@code findLatestScoredWeek()} so default (null
+   * week) cache hits perform zero PostgreSQL round-trips (Phase 7b JFR bottleneck fix).
    */
   public WatchlistPage getWatchlist(LocalDate requestedWeek, double minRisk, int page, int size) {
+    Optional<WatchlistPage> cached = watchlistCache.get(requestedWeek, minRisk, page, size);
+    if (cached.isPresent()) {
+      return cached.get();
+    }
     LocalDate week =
         requestedWeek != null
             ? requestedWeek
             : store
                 .findLatestScoredWeek()
                 .orElseThrow(() -> new NotFoundException("No weekly scores available yet"));
-    Optional<WatchlistPage> cached = watchlistCache.get(week, minRisk, page, size);
-    if (cached.isPresent()) {
-      return cached.get();
-    }
     String modelVersion =
         store
             .findActiveModelVersion()
@@ -76,7 +78,7 @@ public class HeatCheckApplicationService {
         store.queryWatchlist(week, modelVersion, minRisk, page, size);
     long total = store.countWatchlist(week, modelVersion, minRisk);
     WatchlistPage result = new WatchlistPage(week, modelVersion, page, size, total, rows);
-    watchlistCache.put(week, minRisk, page, size, result);
+    watchlistCache.put(requestedWeek, minRisk, page, size, result);
     return result;
   }
 

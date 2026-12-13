@@ -64,7 +64,7 @@ public class HttpMlServiceAdapter implements MlServicePort {
         cbWaitOpenMs,
         cbHalfOpenCalls,
         objectMapper,
-        Clock.systemUTC());
+        null);
   }
 
   public HttpMlServiceAdapter(
@@ -97,7 +97,7 @@ public class HttpMlServiceAdapter implements MlServicePort {
             .build();
     this.objectMapper = objectMapper;
 
-    CircuitBreakerConfig cbConfig =
+    CircuitBreakerConfig.Builder cbBuilder =
         CircuitBreakerConfig.custom()
             .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.COUNT_BASED)
             .slidingWindowSize(cbWindowSize)
@@ -106,10 +106,15 @@ public class HttpMlServiceAdapter implements MlServicePort {
             .waitDurationInOpenState(Duration.ofMillis(cbWaitOpenMs))
             .permittedNumberOfCallsInHalfOpenState(cbHalfOpenCalls)
             .automaticTransitionFromOpenToHalfOpenEnabled(false)
-            .currentTimestampFunction(c -> clock.millis(), TimeUnit.MILLISECONDS)
-            .ignoreExceptions(HttpClientErrorException.class)
-            .build();
-    this.circuitBreaker = new CircuitBreakerStateMachine("ml-service", cbConfig, clock);
+            .ignoreExceptions(HttpClientErrorException.class);
+    if (clock != null) {
+      // Test constructor: deterministic clock injection without Thread.sleep
+      cbBuilder.currentTimestampFunction(c -> clock.millis(), TimeUnit.MILLISECONDS);
+      this.circuitBreaker = new CircuitBreakerStateMachine("ml-service", cbBuilder.build(), clock);
+    } else {
+      // Production constructor: monotonic System.nanoTime() immune to NTP/WSL2 wall-clock jumps
+      this.circuitBreaker = CircuitBreaker.of("ml-service", cbBuilder.build());
+    }
 
     RetryConfig retryConfig =
         RetryConfig.custom()

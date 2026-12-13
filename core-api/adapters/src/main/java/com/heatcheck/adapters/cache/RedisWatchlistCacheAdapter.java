@@ -37,10 +37,11 @@ public class RedisWatchlistCacheAdapter implements WatchlistCachePort, CacheInva
   }
 
   private String key(LocalDate weekStart, double minRisk, int page, int size) {
+    String weekKey = weekStart != null ? weekStart.toString() : "latest";
     return "heatcheck:watchlist:v"
         + currentEpoch()
         + ":"
-        + weekStart
+        + weekKey
         + ":"
         + minRisk
         + ":"
