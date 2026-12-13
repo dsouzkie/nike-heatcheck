@@ -25,7 +25,7 @@ RUN chown -R appuser:appuser /app
 USER appuser
 EXPOSE 8080
 
-HEALTHCHECK --interval=10s --timeout=5s --start-period=25s --retries=6 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=10 \
   CMD curl -fsS http://localhost:8080/actuator/health || exit 1
 
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
