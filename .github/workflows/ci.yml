@@ -130,3 +130,38 @@ jobs:
             -v "${{ github.workspace }}/deploy/observability:/etc/prometheus:ro" \
             prom/prometheus:v2.55.1 \
             test rules /etc/prometheus/alerts.test.yml
+
+  iac:
+    name: IaC Validation (Helm, Terraform, tflint, trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: "3.16.3"
+      - name: Helm lint and template
+        run: |
+          helm lint deploy/helm/heatcheck
+          helm template heatcheck deploy/helm/heatcheck > /dev/null
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform fmt and validate (IaC validated, not deployed)
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+      - name: Run tflint
+        working-directory: deploy/terraform
+        run: |
+          tflint --init
+          tflint --recursive
+      - name: Run Trivy config scan on Terraform and Helm
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: deploy/
+          severity: HIGH,CRITICAL
+          exit-code: "1"

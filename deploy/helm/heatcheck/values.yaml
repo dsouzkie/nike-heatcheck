@@ -1,0 +1,51 @@
+coreApi:
+  image: heatcheck/core-api:0.1.0
+  imagePullPolicy: IfNotPresent
+  replicas: 2
+  port: 8080
+  springProfiles: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+mlService:
+  image: heatcheck/ml-service:0.1.0
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 8001
+  modelDir: /app/data/models/lgbm-oof-sigmoid-v2
+  scoresDir: /app/data/scores
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+web:
+  image: heatcheck/web:0.1.0
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  port: 80
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+dependencies:
+  postgresUrl: jdbc:postgresql://postgres:5432/heatcheck
+  redisHost: redis
+  kafkaBootstrapServers: redpanda:9092
