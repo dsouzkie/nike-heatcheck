@@ -152,16 +152,15 @@ jobs:
           terraform fmt -check -recursive
           terraform init -backend=false
           terraform validate
-      - uses: terraform-linters/setup-tflint@v4
       - name: Run tflint
-        working-directory: deploy/terraform
         run: |
-          tflint --init
-          tflint --recursive
+          docker run --rm \
+            -v "${{ github.workspace }}/deploy/terraform:/data" \
+            ghcr.io/terraform-linters/tflint:v0.54.0 \
+            --recursive
       - name: Run Trivy config scan on Terraform and Helm
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          scan-type: config
-          scan-ref: deploy/
-          severity: HIGH,CRITICAL
-          exit-code: "1"
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/deploy:/deploy:ro" \
+            aquasec/trivy:0.58.1 \
+            config --severity HIGH,CRITICAL --exit-code 1 /deploy
