@@ -17,6 +17,11 @@ resource "aws_cloudwatch_log_group" "ml_service" {
   retention_in_days = 30
 }
 
+resource "aws_cloudwatch_log_group" "web" {
+  name              = "/ecs/heatcheck-${var.environment}/web"
+  retention_in_days = 30
+}
+
 resource "aws_iam_role" "ecs_execution" {
   name = "heatcheck-${var.environment}-ecs-exec"
 
@@ -97,6 +102,40 @@ resource "aws_ecs_task_definition" "ml_service" {
         logDriver = "awslogs"
         options = {
           "awslogs-group"         = aws_cloudwatch_log_group.ml_service.name
+          "awslogs-region"        = var.aws_region
+          "awslogs-stream-prefix" = "ecs"
+        }
+      }
+    }
+  ])
+}
+
+resource "aws_ecs_task_definition" "web" {
+  family                   = "heatcheck-${var.environment}-web"
+  network_mode             = "awsvpc"
+  requires_compatibilities = ["FARGATE"]
+  cpu                      = "256"
+  memory                   = "512"
+  execution_role_arn       = aws_iam_role.ecs_execution.arn
+
+  container_definitions = jsonencode([
+    {
+      name      = "web"
+      image     = var.web_image
+      essential = true
+      portMappings = [
+        {
+          containerPort = 80
+          protocol      = "tcp"
+        }
+      ]
+      environment = [
+        { name = "CORE_API_UPSTREAM", value = "core-api.heatcheck.local:8080" }
+      ]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          "awslogs-group"         = aws_cloudwatch_log_group.web.name
           "awslogs-region"        = var.aws_region
           "awslogs-stream-prefix" = "ecs"
         }
