@@ -17,10 +17,18 @@ spec:
         app.kubernetes.io/name: web
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
       containers:
         - name: web
           image: {{ .Values.web.image }}
           imagePullPolicy: {{ .Values.web.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: {{ .Values.web.port }}
           env:
