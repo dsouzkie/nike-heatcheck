@@ -75,6 +75,17 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   await assertNoSeriousAxeViolations(page, "/ (Watchlist)");
   await capturePair(page, "watchlist");
 
+  // 2b. Global AgentDrawer (Phase 6b): open, verify axe WCAG 2.2 AA, close with Escape
+  await page.getByRole("button", { name: /Ask Agent/i }).click();
+  await expect(
+    page.getByRole("dialog", { name: /HeatCheck Planner Agent/i }),
+  ).toBeVisible();
+  await assertNoSeriousAxeViolations(page, "AgentDrawer (open)");
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("dialog", { name: /HeatCheck Planner Agent/i }),
+  ).toBeHidden();
+
   // Verify high-risk badge signals label + icon (not color alone) at 375px mobile width
   await page.setViewportSize({ width: 375, height: 812 });
   const highRiskBadge = page
