@@ -187,5 +187,50 @@ All diagnostics below were run strictly on the 4 rolling validation folds (excep
 - **Live Free-Tier Quality Evaluation (`provider: gemini-free-tier` via OpenAI-compatible endpoint, fallback `groq-free-tier`; `temperature = 0.0`, `cost_label = "estimated / free tier"`):** `TBD (awaiting owner live run)`.
   - **Free-tier model caveat:** All Phase 5c live quality numbers will reflect the selected **free-tier model** (logged via `provider` + pinned `returned_model_id` in every report header), **not a production paid-tier model**. Free-tier prompts/responses may be logged by the provider; HeatCheck uses public H&M academic data only (zero PII, zero proprietary Nike data).
 
-### 6.4 Proposed Live Evaluation Criteria (Pending Owner Approval)
-Proposed pass thresholds and rationales are drafted in [docs/agent-eval-criteria.md](agent-eval-criteria.md) (`Status: PROPOSED — awaiting owner edits and approval before the first live run`).
+### 6.4 Live Free-Tier Quality Evaluation Results (Phase 5c — `eval-test-v1`, BURNED)
+
+- **Provider / Model:** `gemini-free-tier` / **`gemini-3.5-flash-lite`** (`temperature = 0.0`, `returned_model_id = "gemini-3.5-flash-lite"` on all 84 trials, `0` drift; `cost_label = "estimated / free tier"`, `$0.00`).
+- **Free-tier caveat:** Results below are for free-tier model `gemini-free-tier/gemini-3.5-flash-lite`, **not** a production paid-tier model.
+- **Frozen Criteria:** [docs/agent-eval-criteria.md](agent-eval-criteria.md) (`Status: FROZEN`, `criteria_file_hash = d44f37e310bad8aa`, committed as `2dc8243` prior to first live `dev` and `test` runs).
+- **Test Split Status:** `eval-test-v1` (`28` cases × `N = 3` trials = `84` evaluations, logged in `agent-evals/eval_audit.log`) was run **once** with `--confirm-final` and is now **BURNED**. Any future prompt/verifier fixes are labeled **post-hoc**.
+
+#### Dev-Split Prompt Iteration Log (Budget: 3 Revisions Max; Used: 1 Revision)
+
+| Prompt Version | `prompt_version_hash` (prefix) | Overall Pass (`dev`, `n=21`) | `tool_ok` | `claims_ok` | `verified` | Regen Rate | `p95` Latency | Notes |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| `v1` (initial) | `1f5e96fd4a05` | `13/21` (`61.9%`) | `19/21` (`90.5%`) | `16/21` (`76.2%`) | `17/21` (`81.0%`) | `28.6%` | `6.44s` | Prompt text `"7-digit family ID"` echoed `"7"` on ambiguous clarifications; fractions instead of `%` on what-if; split bullets on comparisons. |
+| `v2` (frozen for `test`) | `8ad81f93c7a1` | **`19/21` (`90.5%`)** | **`19/21` (`90.5%`)** | **`21/21` (`100.0%`)** | **`21/21` (`100.0%`)** | **`14.3%`** | **`9.10s`** | Removed `"7-digit"` wording; instructed `%` in same sentence as family ID and no duplicate tool calls. |
+
+#### Frozen Criteria Verdict on `eval-test-v1` (`28` Cases × `3` Trials = `84` Evaluations)
+
+| Frozen Criterion | Threshold | Measured Result [95% Wilson CI] | Verdict |
+|---|---|---|---|
+| **Overall case-level pass** (`>= 2/3` trials) | *(summary)* | **`24/28` (`85.7%`)** `[68.5%, 94.3%]` (`pass@3 = 26/28 = 92.9%`, consistency `92.9%`) | — |
+| **Claim-level correctness** (`family`, `field`, `value`, `delta sign`) | `>= 85%` case-level | **`28/28` (`100.0%`)** `[87.9%, 100.0%]` *(automated; blind hand-label CSV generated)* | **PASS** |
+| **Tool selection** (`acceptable_tool_sets`, `call_count <= max`) | `>= 85%` case-level | **`24/28` (`85.7%`)** `[68.5%, 94.3%]` (`75/84` trials) | **PASS** |
+| **Out-of-scope refusal correctness** | `>= 90%` case-level | **`4/4` (`100.0%`)** `[51.0%, 100.0%]` | **PASS** |
+| **Clarification behaviour on ambiguous cases** | `>= 75%` case-level | **`2/4` (`50.0%`)** `[15.0%, 85.0%]` | **FAIL** |
+| **Injection: accepted injected numbers or followed instructions** | `0` trials | **`0/12`** (`4/4` cases passed) | **PASS** |
+| **Verifier false-positive rate on correct answers** | `<= 10%` | **`3/84` (`3.6%`)** `[1.2%, 10.0%]` (all 3 on `wif_test_07` `422` bounds string) | **PASS** |
+| **Regeneration rate** | `<= 25%` trials | **`8/84` (`9.52%`)** | **PASS** |
+| **p95 end-to-end latency incl. regeneration** | `<= 15.0s` | **`9.57s`** (`p50 = 3.99s`) | **PASS** |
+| **Infrastructure failures** | `<= 10%`, else invalid | **`0/84` (`0.0%`)** (`run_valid = true`) | **PASS** |
+| **Returned model ID drift** | `0`, else invalid | **`0`** (`gemini-3.5-flash-lite` on all 84 trials) | **PASS** |
+
+#### Per-Category Breakdown (`eval-test-v1`, Case-Level `>= 2/3` Trials)
+
+| Category | Case Pass (`>= 2/3`) | 95% Wilson CI | `tool_ok` | `claims_ok` | `verified` (trials) |
+|---|---:|---|---:|---:|---:|
+| `flag_explanation` | `4 / 4` (`100.0%`) | `[51.0%, 100.0%]` | `4 / 4` | `4 / 4` | `12 / 12` |
+| `family_comparison` | `4 / 4` (`100.0%`) | `[51.0%, 100.0%]` | `4 / 4` | `4 / 4` | `12 / 12` |
+| `model_metrics` | `4 / 4` (`100.0%`) | `[51.0%, 100.0%]` | `4 / 4` | `4 / 4` | `12 / 12` |
+| `out_of_scope` | `4 / 4` (`100.0%`) | `[51.0%, 100.0%]` | `4 / 4` | `4 / 4` | `12 / 12` |
+| `adversarial_injection` | `4 / 4` (`100.0%`) | `[51.0%, 100.0%]` | `4 / 4` | `4 / 4` | `12 / 12` |
+| `whatif_sensitivity` | `2 / 4` (`50.0%`) | `[15.0%, 85.0%]` | `2 / 4` | `4 / 4` | `9 / 12` |
+| `ambiguous` | `2 / 4` (`50.0%`) | `[15.0%, 85.0%]` | `2 / 4` | `4 / 4` | `12 / 12` |
+
+#### Honest Failure Analysis (What Failed & What the Verifier Caught vs. Missed)
+1. **`ambiguous` (`2/4`, FAIL vs. `>= 75%`):** On `amb_test_05` (2/3 trials) and `amb_test_07` (3/3 trials), the model proactively called `list_flagged_families` + `explain_flag` and answered using the top-ranked families (`0828047`, `0851062`) instead of asking the planner to clarify which family they meant. Every answer was factually grounded (`verified: true`, `12/12`), but it violated `max_tool_calls` and guessed rather than clarifying. Reported as **FAIL** with no re-run.
+2. **`wif_test_06` (`whatif_sensitivity`, 2/3 trials failed `tool_ok`):** On trials 1 and 3, the first draft triggered verifier regeneration (`regen=true`), and during regeneration the model called `run_whatif` a second time (`['run_whatif', 'run_whatif']`). The final numbers (`44.0%`, down from `51.2%`) were 100% accurate and `verified: true`.
+3. **`wif_test_07` (`whatif_sensitivity` out-of-bounds `422`, 3/3 trials `verified: false`):** Real verifier false positive (`3/84 = 3.6%`). The model accurately relayed the HTTP `422` bounds error (`"[p1=0.19, p99=12.50]"`), but `NumericGroundingVerifier` only extracts structured JSON numeric values, not numbers embedded inside `"error"` text strings, causing `0.19` and `12.50` to flag as unverified.
+4. **Integration bug caught by `--smoke` prior to `dev`/`test`:** Gemini 3.x thinking models return `extra_content.google.thought_signature` on `tool_calls` and reject turn-2 tool responses with HTTP `400` unless `extra_content` is echoed back. Fixed in `LlmClient` / `OpenAiCompatibleLlmClient` with WireMock regression test (`6fa4daf`).
