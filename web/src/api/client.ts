@@ -98,7 +98,7 @@ export function configureAuthCallbacks(
   onUnauthorized = handleUnauthorized;
 }
 
-function generateTraceparent(): string {
+export function generateTraceparent(): string {
   const bytes = new Uint8Array(24);
   if (
     typeof crypto !== "undefined" &&
