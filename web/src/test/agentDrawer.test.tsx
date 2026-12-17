@@ -99,7 +99,9 @@ describe("AgentDrawer (Phase 6b SSE UI)", () => {
       expect(screen.getByText("▲ UNVERIFIED")).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/Unverified numbers flagged by verifier: 0\.19, 12\.50/i),
+      screen.getByText(
+        /Unverified numbers flagged by verifier: 0\.19, 12\.50/i,
+      ),
     ).toBeInTheDocument();
   });
 
