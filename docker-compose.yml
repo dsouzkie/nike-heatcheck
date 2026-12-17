@@ -131,6 +131,11 @@ services:
       SPRING_KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
       HEATCHECK_ML_SERVICE_BASE_URL: http://demo-ml-stub:8001
       HEATCHECK_JWT_SECRET: ${HEATCHECK_JWT_SECRET:-dev-only-change-me-32-chars-minimum-secret-key}
+      AGENT_LLM_MODE: ${AGENT_LLM_MODE:-live}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini-free-tier}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com/v1beta/openai}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
     volumes:
       - ./metrics:/app/metrics:ro
     ports:

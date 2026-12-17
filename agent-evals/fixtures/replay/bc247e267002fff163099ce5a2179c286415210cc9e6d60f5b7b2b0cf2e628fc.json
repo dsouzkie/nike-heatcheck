@@ -3,7 +3,8 @@
   "toolCalls" : [ {
     "id" : "tc_met_1",
     "name" : "get_model_metrics",
-    "arguments" : { }
+    "arguments" : { },
+    "extraContent" : null
   } ],
   "promptTokens" : 110,
   "completionTokens" : 18,

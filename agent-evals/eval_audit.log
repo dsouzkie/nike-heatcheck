@@ -1,0 +1,1 @@
+{"timestamp_utc": "2026-12-17T09:09:39.020581+00:00", "git_sha": "a9c5ef6", "split": "test", "mode": "live", "provider": "gemini-free-tier", "configured_model": "gemini-3.5-flash-lite", "n_trials": 3}

@@ -63,14 +63,14 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
       if (m.toolCalls() != null && !m.toolCalls().isEmpty()) {
         List<Map<String, Object>> tcs = new ArrayList<>();
         for (ToolCall tc : m.toolCalls()) {
-          tcs.add(
-              Map.of(
-                  "id",
-                  tc.id(),
-                  "type",
-                  "function",
-                  "function",
-                  Map.of("name", tc.name(), "arguments", writeJson(tc.arguments()))));
+          Map<String, Object> tcMap = new LinkedHashMap<>();
+          tcMap.put("id", tc.id());
+          tcMap.put("type", "function");
+          tcMap.put("function", Map.of("name", tc.name(), "arguments", writeJson(tc.arguments())));
+          if (tc.extraContent() != null && !tc.extraContent().isEmpty()) {
+            tcMap.put("extra_content", tc.extraContent());
+          }
+          tcs.add(tcMap);
         }
         msg.put("tool_calls", tcs);
       }
@@ -138,7 +138,13 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
           String argJson = tcNode.path("function").path("arguments").asText("{}");
           Map<String, Object> args =
               objectMapper.readValue(argJson, new TypeReference<Map<String, Object>>() {});
-          toolCalls.add(new ToolCall(id, name, args));
+          Map<String, Object> extraContent = null;
+          if (tcNode.hasNonNull("extra_content") && tcNode.get("extra_content").isObject()) {
+            extraContent =
+                objectMapper.convertValue(
+                    tcNode.get("extra_content"), new TypeReference<Map<String, Object>>() {});
+          }
+          toolCalls.add(new ToolCall(id, name, args, extraContent));
         }
       }
       return new LlmResponse(

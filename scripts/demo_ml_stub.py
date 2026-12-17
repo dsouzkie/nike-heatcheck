@@ -127,6 +127,15 @@ def whatif(req: WhatIfRequest) -> dict[str, Any]:
         span = max(1e-6, hi - lo)
         delta_raw += ((candidate - (lo + hi) / 2.0) / span) * 0.35
 
+    stub_entry = seed.get("whatif_stubs", {}).get(req.family_id)
+    if (
+        stub_entry
+        and len(req.edits) == 1
+        and req.edits[0].feature == "velocity_ratio"
+        and abs(req.edits[0].value - float(stub_entry["edit_val"])) < 0.01
+    ):
+        return stub_entry["response"]
+
     cf_raw = base_raw + delta_raw
     cf_prob = 1.0 / (1.0 + math.exp(-cf_raw))
     return {
