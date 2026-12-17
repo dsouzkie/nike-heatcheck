@@ -35,7 +35,12 @@ public interface LlmClient {
 
   record ToolDefinition(String name, String description, Map<String, Object> parametersSchema) {}
 
-  record ToolCall(String id, String name, Map<String, Object> arguments) {}
+  record ToolCall(
+      String id, String name, Map<String, Object> arguments, Map<String, Object> extraContent) {
+    public ToolCall(String id, String name, Map<String, Object> arguments) {
+      this(id, name, arguments, null);
+    }
+  }
 
   record LlmResponse(
       String content,

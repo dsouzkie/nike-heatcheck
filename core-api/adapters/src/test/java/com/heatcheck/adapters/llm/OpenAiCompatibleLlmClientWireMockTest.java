@@ -1,6 +1,7 @@
 package com.heatcheck.adapters.llm;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.containing;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.matchingJsonPath;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
@@ -8,6 +9,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -149,6 +151,103 @@ class OpenAiCompatibleLlmClientWireMockTest {
     assertEquals("llama-3.3-70b-versatile", plain.returnedModelId());
     assertTrue(plain.toolCalls().isEmpty());
     assertEquals("Family 0828047 has 55.6% risk.", plain.content());
+  }
+
+  @Test
+  void preservesAndEchoesExtraContentThoughtSignatureOnToolCalls() {
+    wm.stubFor(
+        post(urlEqualTo("/v1beta/openai/chat/completions"))
+            .inScenario("thought-sig")
+            .whenScenarioStateIs("Started")
+            .willSetStateTo("turn-2")
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "model": "gemini-3.5-flash-lite",
+                          "choices": [
+                            {
+                              "message": {
+                                "role": "assistant",
+                                "content": null,
+                                "tool_calls": [
+                                  {
+                                    "id": "call_sig_1",
+                                    "type": "function",
+                                    "function": {
+                                      "name": "explain_flag",
+                                      "arguments": "{\\"familyId\\":\\"0828047\\"}"
+                                    },
+                                    "extra_content": {
+                                      "google": {
+                                        "thought_signature": "sig-abc-123"
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          ],
+                          "usage": {"prompt_tokens": 50, "completion_tokens": 10}
+                        }
+                        """)));
+    wm.stubFor(
+        post(urlEqualTo("/v1beta/openai/chat/completions"))
+            .inScenario("thought-sig")
+            .whenScenarioStateIs("turn-2")
+            .withRequestBody(containing("sig-abc-123"))
+            .withRequestBody(containing("extra_content"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "model": "gemini-3.5-flash-lite",
+                          "choices": [
+                            {
+                              "message": {
+                                "role": "assistant",
+                                "content": "Verified answer."
+                              }
+                            }
+                          ],
+                          "usage": {"prompt_tokens": 70, "completion_tokens": 8}
+                        }
+                        """)));
+
+    OpenAiCompatibleLlmClient client =
+        new OpenAiCompatibleLlmClient(
+            wm.baseUrl() + "/v1beta/openai", "dummy-key", 5000, 0.0, 0.0, new ObjectMapper());
+    LlmClient.LlmResponse turn1 =
+        client.complete(
+            new LlmClient.LlmRequest(
+                "gemini-3.5-flash-lite",
+                0.0,
+                "System",
+                List.of(LlmClient.ChatMessage.user("Why?")),
+                List.of(),
+                200));
+    assertEquals(1, turn1.toolCalls().size());
+    assertNotNull(turn1.toolCalls().get(0).extraContent());
+
+    LlmClient.LlmResponse turn2 =
+        client.complete(
+            new LlmClient.LlmRequest(
+                "gemini-3.5-flash-lite",
+                0.0,
+                "System",
+                List.of(
+                    LlmClient.ChatMessage.user("Why?"),
+                    LlmClient.ChatMessage.assistant(turn1.content(), turn1.toolCalls()),
+                    LlmClient.ChatMessage.tool("call_sig_1", "{}")),
+                List.of(),
+                200));
+    assertEquals("Verified answer.", turn2.content());
   }
 
   @Test
