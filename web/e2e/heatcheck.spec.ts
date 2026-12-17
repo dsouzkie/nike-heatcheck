@@ -53,7 +53,9 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   // 1. Login page
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: /SIGN IN/i })).toBeVisible();
-  await expect(page.getByText(/Refreshing the browser page will log you out/i)).toBeVisible();
+  await expect(
+    page.getByText(/Refreshing the browser page will log you out/i),
+  ).toBeVisible();
   await assertNoSeriousAxeViolations(page, "/login");
   await capturePair(page, "login");
 
@@ -61,7 +63,9 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   await page.getByRole("button", { name: /Sign in/i }).click();
 
   // 2. Watchlist page
-  await expect(page.getByRole("heading", { name: /HEAT CHECK/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /HEAT CHECK/i }),
+  ).toBeVisible();
   await expect(page.getByText("0828047", { exact: true })).toBeVisible();
   await expect(
     page.getByText(
@@ -83,7 +87,10 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // 3. Family Detail page
-  await page.getByRole("link", { name: /0828047/i }).first().click();
+  await page
+    .getByRole("link", { name: /0828047/i })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/families\/0828047/);
   await expect(
     page.getByText(/model-estimated chance of markdown within 4 weeks/i),
@@ -96,8 +103,12 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
   // 4. What-If in-bounds simulation -> 200 OK with counterfactual result
   const exactInput = page.getByLabel("Active Variants (4w) exact value");
   await exactInput.fill("6");
-  await expect(page.getByText(/Counterfactual Result \(4-Week Horizon\)/i)).toBeVisible();
-  await expect(page.getByText(/Sensitivity estimate only, not causal inference/i)).toBeVisible();
+  await expect(
+    page.getByText(/Counterfactual Result \(4-Week Horizon\)/i),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Sensitivity estimate only, not causal inference/i),
+  ).toBeVisible();
 
   // 5. What-If out-of-bounds edit -> real HTTP 422 from demo-ml-stub through core-api
   await exactInput.fill("9999");
@@ -107,7 +118,9 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
 
   // 6. Model Health page
   await page.getByRole("link", { name: "Model Health" }).click();
-  await expect(page.getByRole("heading", { name: /MODEL HEALTH/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /MODEL HEALTH/i }),
+  ).toBeVisible();
   await expect(page.getByText(/HOLDOUT SPENT/i)).toBeVisible();
   await expect(page.getByText(/POST-HOC VALIDATION ONLY/i)).toBeVisible();
   await expect(page.getByText("calendar_age").first()).toBeVisible();
@@ -116,16 +129,24 @@ test("full planner E2E flow + axe audit across all Phase 6a pages (including Wha
 
   // 7. Case Study page
   await page.getByRole("link", { name: "Case Study" }).click();
-  await expect(page.getByRole("heading", { name: /CASE STUDY/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /CASE STUDY/i }),
+  ).toBeVisible();
   await expect(
     page.getByText(/Search interest is a demand proxy, not saturation/i),
   ).toBeVisible();
+  await expect(
+    page.getByText("Air Force 1 vs. Dunk vs. Jordan 1"),
+  ).toBeVisible();
+  await expect(page.getByText("Worldwide")).toBeVisible();
   await assertNoSeriousAxeViolations(page, "/case-study");
   await capturePair(page, "case-study");
 
   // 8. About page
   await page.getByRole("link", { name: /About & Limitations/i }).click();
-  await expect(page.getByRole("heading", { name: /ABOUT & LIMITATIONS/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /ABOUT & LIMITATIONS/i }),
+  ).toBeVisible();
   await assertNoSeriousAxeViolations(page, "/about");
   await capturePair(page, "about");
 });
