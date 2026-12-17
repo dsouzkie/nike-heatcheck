@@ -24,12 +24,24 @@ switch ($Task) {
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
     }
-    "train" { Write-Host "Training pipeline will be implemented in Phase 2." }
-    "eval" { Write-Host "Evaluation pipeline will be implemented in Phase 2." }
+    "train" {
+        Push-Location $RepoRoot
+        try {
+            & $Python -m heatcheck_ml.evaluate --n-trials 8
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally { Pop-Location }
+    }
+    "eval" {
+        Push-Location $RepoRoot
+        try {
+            & $Python -m heatcheck_ml.check_regression --baseline metrics/baseline.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally { Pop-Location }
+    }
     "test" {
         Push-Location $RepoRoot
         try {
-            & $Python -m pytest pipelines/tests
+            & $Python -m pytest pipelines/tests ml-service/tests
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         } finally { Pop-Location }
         Push-Location (Join-Path $RepoRoot "core-api")

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
     branches: [main]
 
@@ -26,7 +26,9 @@ jobs:
       - name: Mypy typecheck
         run: mypy --config-file pipelines/pyproject.toml pipelines/src ml-service/src
       - name: Pytest
-        run: pytest pipelines/tests
+        run: pytest pipelines/tests ml-service/tests agent-evals/tests
+      - name: Model metric regression gate
+        run: python -m heatcheck_ml.check_regression --baseline metrics/baseline.json
 
   java:
     name: Java (core-api)
@@ -40,9 +42,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.10.2"
-      - name: Spotless check & test
+      - name: Verify Docker daemon for Testcontainers
+        run: docker info --format '{{.ServerVersion}}'
+      - name: Spotless, unit + Testcontainers integration tests, ArchUnit, and JaCoCo gate
         working-directory: core-api
-        run: gradle spotlessCheck test
+        run: ./gradlew check --no-daemon
 
   web:
     name: Web (React + TypeScript)
@@ -57,10 +61,106 @@ jobs:
       - name: Install dependencies
         working-directory: web
         run: npm ci
-      - name: Lint, format check, typecheck, and test
+      - name: Verify OpenAPI TypeScript types match committed core-api/openapi.json
+        working-directory: web
+        run: |
+          npm run gen:api
+          git diff --exit-code src/api/generated.ts
+      - name: Security audit (high/critical)
+        working-directory: web
+        run: npm audit --audit-level=high
+      - name: Lint, format check, typecheck, test, and build
         working-directory: web
         run: |
           npm run lint
           npm run format:check
           npm run typecheck
           npm test
+          npm run build
+
+  e2e:
+    name: Playwright E2E + axe (docker-compose demo)
+    runs-on: ubuntu-latest
+    needs: [java, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Start docker-compose demo stack
+        run: |
+          docker compose --profile demo up -d --build postgres redis redpanda demo-ml-stub core-api-demo web-demo
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8081/actuator/health && curl -fsS http://localhost:3000/ > /dev/null; then
+              break
+            fi
+            sleep 2
+          done
+      - name: Seed demo stack with committed week-2020-05-25 scores
+        run: python scripts/seed_demo.py
+      - name: Install Playwright & run E2E + axe suite
+        working-directory: web
+        env:
+          E2E_BASE_URL: http://localhost:3000
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Tear down docker-compose demo stack
+        if: always()
+        run: docker compose --profile demo down -v
+
+  observability:
+    name: Prometheus Alert Rules (promtool)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Prometheus config and run alert rule unit tests
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "${{ github.workspace }}/deploy/observability:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.1 \
+            check rules /etc/prometheus/alerts.yml
+          docker run --rm --entrypoint promtool \
+            -v "${{ github.workspace }}/deploy/observability:/etc/prometheus:ro" \
+            prom/prometheus:v2.55.1 \
+            test rules /etc/prometheus/alerts.test.yml
+
+  iac:
+    name: IaC Validation (Helm, Terraform, tflint, trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: "3.16.3"
+      - name: Helm lint and template
+        run: |
+          helm lint deploy/helm/heatcheck
+          helm template heatcheck deploy/helm/heatcheck > /dev/null
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Terraform fmt and validate (IaC validated, not deployed)
+        working-directory: deploy/terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+      - name: Run tflint
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/deploy/terraform:/data" \
+            ghcr.io/terraform-linters/tflint:v0.54.0 \
+            --recursive
+      - name: Run Trivy config scan on Terraform and Helm
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}/deploy:/deploy:ro" \
+            aquasec/trivy:0.58.1 \
+            config --severity HIGH,CRITICAL --exit-code 1 /deploy

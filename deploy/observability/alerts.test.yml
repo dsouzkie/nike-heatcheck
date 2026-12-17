@@ -1,0 +1,72 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 1. Watchlist p95 latency breach (> 200ms) fires after 5m
+  - interval: 1m
+    input_series:
+      - series: 'http_server_requests_seconds_bucket{uri="/v1/families",method="GET",le="0.1"}'
+        values: '0+10x10'
+      - series: 'http_server_requests_seconds_bucket{uri="/v1/families",method="GET",le="0.2"}'
+        values: '0+50x10'
+      - series: 'http_server_requests_seconds_bucket{uri="/v1/families",method="GET",le="0.5"}'
+        values: '0+100x10'
+      - series: 'http_server_requests_seconds_bucket{uri="/v1/families",method="GET",le="+Inf"}'
+        values: '0+100x10'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: WatchlistP95LatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: watchlist_latency
+            exp_annotations:
+              summary: "Watchlist GET /v1/families p95 latency exceeds 200ms SLO"
+              runbook: "docs/runbook.md#3-watchlist-p95-latency-slo-breach"
+
+  # 2. Circuit breaker OPEN for >= 1m fires MlServiceCircuitBreakerOpen
+  - interval: 1m
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{name="ml-service",state="open"}'
+        values: '1 1 1 1 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: MlServiceCircuitBreakerOpen
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              name: ml-service
+              state: open
+            exp_annotations:
+              summary: "Resilience4j circuit breaker for ml-service is OPEN"
+              runbook: "docs/runbook.md#2-ml-service-circuit-breaker-open--degraded-mode"
+
+  # 3. Model drift PSI >= 0.25 fires ModelDriftCritical (proves alert wiring)
+  - interval: 1m
+    input_series:
+      - series: 'heatcheck_drift_max_psi'
+        values: '0.42 0.42 0.42 0.42 0.42 0.42 0.42'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ModelDriftCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Weekly model feature or score PSI >= 0.25 (CRITICAL drift)"
+              runbook: "docs/runbook.md#6-model-feature-or-score-drift-psi"
+
+  # 4. Healthy drift PSI < 0.10 fires ZERO drift alerts
+  - interval: 1m
+    input_series:
+      - series: 'heatcheck_drift_max_psi'
+        values: '0.04 0.04 0.04 0.04 0.04 0.04 0.04'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ModelDriftCritical
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ModelDriftWarn
+        exp_alerts: []

@@ -15,13 +15,13 @@ data:
 	$(PYTHON) -m heatcheck_ml.ingest --raw-dir data/raw --out-dir data/curated --profile-out data/curated/profile.json
 
 train:
-	@echo "Training pipeline will be implemented in Phase 2."
+	$(PYTHON) -m heatcheck_ml.evaluate --n-trials 8
 
 eval:
-	@echo "Evaluation pipeline will be implemented in Phase 2."
+	$(PYTHON) -m heatcheck_ml.check_regression --baseline metrics/baseline.json
 
 test:
-	$(PYTHON) -m pytest pipelines/tests
+	$(PYTHON) -m pytest pipelines/tests ml-service/tests
 	cd core-api && ./gradlew test
 	cd web && npm test
 

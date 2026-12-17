@@ -1,0 +1,12 @@
+{
+  "content" : "",
+  "toolCalls" : [ {
+    "id" : "tc_met_1",
+    "name" : "get_model_metrics",
+    "arguments" : { }
+  } ],
+  "promptTokens" : 110,
+  "completionTokens" : 18,
+  "estimatedCostUsd" : 2.7E-5,
+  "returnedModelId" : "gpt-4o-mini-2024-07-18"
+}

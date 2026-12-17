@@ -10,6 +10,13 @@ requires-python = ">=3.12,<3.14"
 dependencies = [
     "duckdb>=1.1.0,<2.0.0",
     "kaggle>=1.6.17,<2.0.0",
+    "lightgbm>=4.5.0,<5.0.0",
+    "matplotlib>=3.9.0,<4.0.0",
+    "mlflow>=2.17.0,<3.0.0",
+    "numpy>=2.1.0,<3.0.0",
+    "optuna>=4.0.0,<5.0.0",
+    "scikit-learn>=1.5.0,<2.0.0",
+    "shap>=0.46.0,<1.0.0",
 ]
 
 [project.optional-dependencies]
@@ -30,13 +37,16 @@ line-length = 100
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
+[tool.ruff.lint.per-file-ignores]
+"src/heatcheck_ml/evaluate.py" = ["E501"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["kaggle.*"]
+module = ["kaggle.*", "matplotlib.*", "lightgbm.*", "sklearn.*", "shap.*", "optuna.*", "mlflow.*", "pandas.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -1,0 +1,35 @@
+{
+  "title": "HeatCheck — ML Health & Weekly Drift (PSI/KS)",
+  "uid": "heatcheck-ml-health",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["heatcheck", "ml", "drift"],
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Max Weekly Feature/Score PSI (WARN >= 0.10, CRIT >= 0.25)",
+      "targets": [{ "expr": "heatcheck_drift_max_psi" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Prediction raw_score PSI",
+      "targets": [{ "expr": "heatcheck_drift_score_psi" }]
+    },
+    {
+      "id": 3,
+      "type": "bargauge",
+      "title": "Per-Feature PSI (Bounded 26 Non-Calendar Features)",
+      "targets": [{ "expr": "topk(10, heatcheck_drift_feature_psi)" }]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "ml-service Request Rate by Normalized Route",
+      "targets": [
+        { "expr": "sum by (route, status) (rate(ml_service_http_requests_total[5m]))" }
+      ]
+    }
+  ]
+}

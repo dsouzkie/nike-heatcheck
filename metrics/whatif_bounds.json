@@ -1,0 +1,122 @@
+{
+  "model_version": "lgbm-oof-sigmoid-v2",
+  "train_end": "2020-04-20",
+  "bounds_p1_p99": {
+    "units_w": [
+      5.0,
+      553.0
+    ],
+    "units_4w": [
+      8.0,
+      2220.0
+    ],
+    "units_8w": [
+      13.0,
+      4443.39
+    ],
+    "velocity_ratio": [
+      0.187943,
+      12.5
+    ],
+    "velocity_decay": [
+      -0.44272,
+      0.56649
+    ],
+    "weeks_since_first_sale": [
+      8.0,
+      79.0
+    ],
+    "weeks_since_peak": [
+      0.0,
+      64.0
+    ],
+    "share_of_lifetime_sales_so_far": [
+      0.004798,
+      0.752232
+    ],
+    "new_buyer_ratio": [
+      0.666667,
+      1.0
+    ],
+    "repeat_buyer_ratio": [
+      0.0,
+      0.333333
+    ],
+    "new_buyer_ratio_change_4w": [
+      -0.274865,
+      0.333333
+    ],
+    "active_variants": [
+      1.0,
+      14.0
+    ],
+    "variant_growth_4w": [
+      -0.5,
+      1.0
+    ],
+    "top_variant_share": [
+      0.129968,
+      1.0
+    ],
+    "variant_new_count": [
+      0.0,
+      3.0
+    ],
+    "price_dispersion_4w": [
+      0.0,
+      0.514727
+    ],
+    "pi_w": [
+      0.662285,
+      1.501785
+    ],
+    "pi_lag_1": [
+      0.702538,
+      1.465731
+    ],
+    "pi_lag_2": [
+      0.587291,
+      1.459906
+    ],
+    "pi_lag_4": [
+      0.518816,
+      1.443275
+    ],
+    "min_pi_4w": [
+      0.509144,
+      1.25952
+    ],
+    "peer_markdown_rate": [
+      0.0,
+      0.197674
+    ],
+    "online_share": [
+      0.0,
+      1.0
+    ],
+    "online_share_change_4w": [
+      -0.6,
+      0.75
+    ],
+    "avg_customer_age": [
+      28.380952,
+      47.5
+    ],
+    "buyer_count_4w": [
+      7.0,
+      1652.39
+    ],
+    "week_of_year_sin": [
+      -1.0,
+      1.0
+    ],
+    "week_of_year_cos": [
+      -1.0,
+      1.0
+    ],
+    "weeks_to_season_end": [
+      0.0,
+      25.0
+    ]
+  }
+}

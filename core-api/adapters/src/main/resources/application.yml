@@ -1,0 +1,68 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: heatcheck-core-api
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:heatcheck}
+    username: ${POSTGRES_USER:heatcheck}
+    password: ${POSTGRES_PASSWORD:heatcheck_dev_password}
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+heatcheck:
+  kafka:
+    enabled: ${KAFKA_ENABLED:true}
+    flags-topic: heatcheck.flags.v1
+    group-id: heatcheck-core-api
+    retry-max-attempts: 4
+    retry-initial-interval-ms: 250
+    retry-multiplier: 2.0
+  cache:
+    watchlist-ttl-seconds: 300
+  jwt:
+    secret: ${JWT_SECRET:dev-only-change-me-32-chars-minimum-secret-key}
+  rate-limit:
+    backend: ${RATE_LIMIT_BACKEND:memory}
+    capacity: 30
+    refill-per-second: 1.0
+    window-seconds: 60
+  ml-service:
+    base-url: ${ML_SERVICE_URL:http://localhost:8001}
+  agent:
+    mode: ${AGENT_LLM_MODE:live}
+    provider: ${LLM_PROVIDER:gemini-free-tier}
+    base-url: ${LLM_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:gemini-2.5-flash}
+    timeout-ms: 15000
+    max-iterations: 5
+    max-response-tokens: 800
+    max-tokens-per-request: 8000
+    max-cost-usd-per-request: 0.05
+    replay-dir: ${AGENT_REPLAY_DIR:../agent-evals/fixtures/replay}
+    pricing:
+      as-of: "2026-12-10"
+      tier: "estimated / free tier"
+      input-usd-per-1m: 0.0
+      output-usd-per-1m: 0.0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

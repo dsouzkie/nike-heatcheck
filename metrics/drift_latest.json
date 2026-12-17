@@ -1,0 +1,302 @@
+{
+  "schema_version": "1.0",
+  "model_version": "lgbm-oof-sigmoid-v2",
+  "reference_train_end": "2020-04-20",
+  "week_start": "2020-05-25",
+  "min_samples": 200,
+  "thresholds": {
+    "warn_psi": 0.1,
+    "critical_psi": 0.25
+  },
+  "status": "CRITICAL",
+  "max_psi": 10.348529,
+  "score_drift": {
+    "psi": 2.558891,
+    "ks": 0.61477,
+    "ks_pvalue": 0.0,
+    "n_finite": 4292,
+    "ref_missing_rate": 0.0,
+    "cur_missing_rate": 0.0,
+    "status": "CRITICAL"
+  },
+  "features": {
+    "units_w": {
+      "psi": 10.348529,
+      "ks": 0.477,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "units_4w": {
+      "psi": 4.199342,
+      "ks": 0.364516,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "units_8w": {
+      "psi": 2.198551,
+      "ks": 0.307413,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "velocity_ratio": {
+      "psi": 0.025569,
+      "ks": 0.061906,
+      "ks_pvalue": 7.9e-05,
+      "n_finite": 3840,
+      "ref_missing_rate": 0.176071,
+      "cur_missing_rate": 0.105312,
+      "status": "OK"
+    },
+    "velocity_decay": {
+      "psi": 0.273825,
+      "ks": 0.226779,
+      "ks_pvalue": 0.0,
+      "n_finite": 4291,
+      "ref_missing_rate": 0.071356,
+      "cur_missing_rate": 0.000233,
+      "status": "CRITICAL"
+    },
+    "weeks_since_first_sale": {
+      "psi": 4.498211,
+      "ks": 0.342155,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "weeks_since_peak": {
+      "psi": 0.593853,
+      "ks": 0.294057,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "share_of_lifetime_sales_so_far": {
+      "psi": 2.992624,
+      "ks": 0.248288,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "new_buyer_ratio": {
+      "psi": 0.311147,
+      "ks": 0.277648,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "repeat_buyer_ratio": {
+      "psi": 0.218045,
+      "ks": 0.283682,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "WARN"
+    },
+    "new_buyer_ratio_change_4w": {
+      "psi": 0.307931,
+      "ks": 0.213439,
+      "ks_pvalue": 0.0,
+      "n_finite": 3544,
+      "ref_missing_rate": 0.27417,
+      "cur_missing_rate": 0.174278,
+      "status": "CRITICAL"
+    },
+    "active_variants": {
+      "psi": 0.251013,
+      "ks": 0.236675,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "variant_growth_4w": {
+      "psi": 0.223614,
+      "ks": 0.168266,
+      "ks_pvalue": 0.0,
+      "n_finite": 3544,
+      "ref_missing_rate": 0.27417,
+      "cur_missing_rate": 0.174278,
+      "status": "WARN"
+    },
+    "top_variant_share": {
+      "psi": 0.239465,
+      "ks": 0.214578,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "WARN"
+    },
+    "variant_new_count": {
+      "psi": 0.1253,
+      "ks": 0.132031,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "WARN"
+    },
+    "price_dispersion_4w": {
+      "psi": 0.068157,
+      "ks": 0.208147,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "OK"
+    },
+    "pi_w": {
+      "psi": 1.094325,
+      "ks": 0.230017,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.50785,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "pi_lag_1": {
+      "psi": 1.060311,
+      "ks": 0.313344,
+      "ks_pvalue": 0.0,
+      "n_finite": 3629,
+      "ref_missing_rate": 0.521786,
+      "cur_missing_rate": 0.154473,
+      "status": "CRITICAL"
+    },
+    "pi_lag_2": {
+      "psi": 0.864916,
+      "ks": 0.276917,
+      "ks_pvalue": 0.0,
+      "n_finite": 3335,
+      "ref_missing_rate": 0.531169,
+      "cur_missing_rate": 0.222973,
+      "status": "CRITICAL"
+    },
+    "pi_lag_4": {
+      "psi": 1.72423,
+      "ks": 0.530681,
+      "ks_pvalue": 0.0,
+      "n_finite": 2795,
+      "ref_missing_rate": 0.552673,
+      "cur_missing_rate": 0.348788,
+      "status": "CRITICAL"
+    },
+    "min_pi_4w": {
+      "psi": 0.635019,
+      "ks": 0.192945,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.349933,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "peer_markdown_rate": {
+      "psi": 0.775671,
+      "ks": 0.321232,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "online_share": {
+      "psi": 0.406665,
+      "ks": 0.300417,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    },
+    "online_share_change_4w": {
+      "psi": 4.604458,
+      "ks": 0.462204,
+      "ks_pvalue": 0.0,
+      "n_finite": 3544,
+      "ref_missing_rate": 0.27417,
+      "cur_missing_rate": 0.174278,
+      "status": "CRITICAL"
+    },
+    "avg_customer_age": {
+      "psi": 0.197059,
+      "ks": 0.166131,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.000356,
+      "cur_missing_rate": 0.0,
+      "status": "WARN"
+    },
+    "buyer_count_4w": {
+      "psi": 3.809612,
+      "ks": 0.339787,
+      "ks_pvalue": 0.0,
+      "n_finite": 4292,
+      "ref_missing_rate": 0.0,
+      "cur_missing_rate": 0.0,
+      "status": "CRITICAL"
+    }
+  },
+  "excluded_calendar_features": [
+    "week_of_year_cos",
+    "week_of_year_sin",
+    "weeks_to_season_end"
+  ],
+  "weeks_compared": [
+    "2020-04-27",
+    "2020-05-04",
+    "2020-05-11",
+    "2020-05-18",
+    "2020-05-25"
+  ],
+  "weekly_summary": [
+    {
+      "week_start": "2020-04-27",
+      "status": "CRITICAL",
+      "max_psi": 10.188025,
+      "score_psi": 0.053206
+    },
+    {
+      "week_start": "2020-05-04",
+      "status": "CRITICAL",
+      "max_psi": 11.233514,
+      "score_psi": 0.120407
+    },
+    {
+      "week_start": "2020-05-11",
+      "status": "CRITICAL",
+      "max_psi": 11.116068,
+      "score_psi": 0.12393
+    },
+    {
+      "week_start": "2020-05-18",
+      "status": "CRITICAL",
+      "max_psi": 10.323529,
+      "score_psi": 2.325335
+    },
+    {
+      "week_start": "2020-05-25",
+      "status": "CRITICAL",
+      "max_psi": 10.348529,
+      "score_psi": 2.558891
+    }
+  ]
+}

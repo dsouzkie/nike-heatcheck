@@ -9,7 +9,7 @@ Status: Outline (Phase 0) — sections marked `TBD` will be populated with measu
 ### Goals
 - Predict weekly markdown-onset risk within $N \in \{2, 4, 6\}$ weeks (primary $N = 4$) per retail product family (`product_code`) without temporal leakage.
 - Provide deterministic, human-readable SHAP-derived reasons for every flagged family and interactive counterfactual sensitivity ("what-if") re-scoring.
-- Deliver a fault-tolerant Java 21 / Spring Boot platform (`core-api`) with versioned REST APIs, Kafka-based flag ingestion, Redis caching/rate limiting, and full OpenTelemetry observability.
+- Deliver a Java 21 / Spring Boot platform (`core-api`) designed to degrade gracefully with versioned REST APIs, Kafka-based flag ingestion, Redis caching/rate limiting, and full OpenTelemetry observability.
 - Provide a grounded, tool-calling LLM agent with numeric verification and an automated evaluation harness.
 
 ### Non-Goals
@@ -57,12 +57,22 @@ Cross-cutting: OpenTelemetry Collector → Prometheus, Grafana, Loki; GitHub Act
 ## 4. Capacity & Performance Estimates
 
 - **Raw dataset scale (measured in Phase 0):** `31,788,324` transactions (`2018-09-20` to `2020-09-22`), `105,542` articles across `47,224` product families (`product_code`), `1,371,980` customers.
-- **Weekly family-week table size:** `TBD (measure in Phase 1)`.
+- **Weekly family-week table size (measured in Phase 1):** `1,210,518` total `(family_id, week_start)` rows; `367,910` eligible `N=4` training/evaluation rows (`16,936` channel-controlled, market-adjusted onsets with `>= 8` weeks history; `11.14%` positive rate at `0.85/0.90` thresholds).
 - **Target SLOs (to be validated in Phase 7):**
   - Watchlist read (`GET /v1/families`): p95 < 200 ms.
   - Single-family scoring (`ml-service /score`): p95 < 150 ms locally (Phase 3).
   - Core API sustained throughput & bottleneck analysis: `TBD (measure in Phase 7 with k6 + JFR)`.
-- **PostgreSQL watchlist query plan (`EXPLAIN ANALYZE`):** `TBD (measure in Phase 4)`.
+- **PostgreSQL watchlist query plan (`EXPLAIN (ANALYZE, BUFFERS)`, measured in Phase 4b on Postgres 16 Testcontainers during the local real-data run over 6 backfilled real H&M weeks `2020-04-20` through `2020-05-25` = `22,503` rows in `weekly_scores_2020`, `6,279` rows in `families`; CI runs the same test using a 21,000-row synthetic fallback because `data/scores/` is gitignored):**
+  - Query: `WHERE ws.week_start = '2020-05-25' AND ws.model_version = 'lgbm-oof-sigmoid-v2' AND ws.calibrated_prob >= 0.15 ORDER BY ws.rank ASC LIMIT 50 OFFSET 0`.
+  - **With covering index `idx_weekly_scores_watchlist (week_start, model_version, rank) INCLUDE (family_id, raw_score, calibrated_prob, is_flagged)`:**
+    - Plan: `Limit -> Nested Loop Left Join -> Nested Loop -> Index Only Scan using weekly_scores_2020_week_start_model_version_rank_family_id__idx` (zero `Sort`, `weekly_scores_2020` `Buffers: shared hit=6`, `families` `shared hit=150`, `flags` `shared hit=1`, **total `Buffers: shared hit=157`**).
+    - **Execution Time:** `0.276 ms` (Planning Time: `2.117 ms`).
+  - **Without `idx_weekly_scores_watchlist`:**
+    - Plan: `Limit -> Sort (top-N heapsort, 36kB) -> Hash Left Join -> Hash Join -> Seq Scan on weekly_scores_2020` (`Rows Removed by Filter: 19,669`, `weekly_scores_2020` `Buffers: shared hit=256`, `families` `shared hit=47`, `flags` `shared hit=1`, **total `Buffers: shared hit=307`**).
+    - **Execution Time:** `3.776 ms` (Planning Time: `1.894 ms`) — **13.7× slower** than the covering index scan.
+  - **Caveats:**
+    - `weekly_scores` partitions are **yearly** (`weekly_scores_2018`, `weekly_scores_2019`, `weekly_scores_2020`, `weekly_scores_default`), so all 6 backfilled weeks sit inside `weekly_scores_2020`; **no weekly partition-pruning benefit is claimed** for queries within 2020 (speedup comes from the covering composite index).
+    - Because the serving model `lgbm-oof-sigmoid-v2` was trained on weeks `<= 2020-04-20` (with label window cutoff `2020-05-25`), any scored week `<= 2020-04-20` (specifically `2020-04-20` in the 6-week backfill) is **in-sample** for that model and must not be used for out-of-sample evaluation.
 
 ---
 
